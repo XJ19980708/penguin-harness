@@ -9,6 +9,28 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    // A local build: upstream 0.2.18 plus the 2026-11-20 through 2026-11-22 batch (each Project's
+    // system Agent, the plugin platform, the data-root layout migration, …). Its version compares
+    // equal to 0.2.18 (the pre-release suffix is ignored) and it sits first, so the dialog shows
+    // it as the newest note while 0.2.18 keeps the running-version pill.
+    version: "0.2.18-local.6",
+    date: "2026-11-23",
+    zh: [
+      "每个项目现在有自己的系统 Agent：右栏直接开应用（不再占用对话标签页），系统应用以窗口形式进 App Center，窗口可最小化。",
+      "插件平台大改：免 npm 安装、Web 半边随构建一并产出、命令行模块启动即用；新增电脑操作、多模态、Image Studio、Bento Slides、Reading Desk 等工作台插件。",
+      "数据目录换新布局：项目文件夹归入 projects/，基准迁入评测中心；首次启动自动迁移，旧位置留链接，降级再升级也安全。升级前请先退出旧版本再装新版。",
+      "模型协议升级 MMSP 0.5.12，新增 Gemini 4 Neon、Nano Banana 2.1、腾讯 Hy4，Penguin Go 阵容扩充；新建项目不再预置默认模型，首次进入有引导。",
+      "侧边栏可以拖宽、消息密度三档可选；修复插件安装卡页、命令行密码回显、日志管道关闭后进程退出等问题。",
+    ],
+    en: [
+      "Every project now has its own system Agent: apps open straight from the right rail (no chat tab taken), and system apps open as windows in the App Center with a minimize control.",
+      "The plugin platform reworks installation (no npm required), builds a plugin's web half with the app, and starts CLI modules at boot; new workbench plugins include computer operation, multimodality, Image Studio, Bento Slides and Reading Desk.",
+      "The data root has a new layout: project folders move under projects/ and benchmarks into the Evaluation Center, migrated automatically on first start with links left at the old places (downgrade and upgrade again stays safe). Quit the old version before installing this one.",
+      "The model protocol moves to MMSP 0.5.12, adding Gemini 4 Neon, Nano Banana 2.1 and Tencent Hy4 and widening Penguin Go; new projects start without a default model and walk you through picking one.",
+      "The sidebar resizes by dragging and message density has three levels; fixed plugin installs stalling, the CLI echoing passwords, and processes exiting when the log pipe closes.",
+    ],
+  },
+  {
     // A local build: upstream 0.2.18 plus the 2026-11-19 batch (Plan mode, the library domain
     // packages, Doodle 2.0, …) and the memsearch long-term-memory plugin. Its version compares
     // equal to 0.2.18 (the pre-release suffix is ignored) and it sits first, so the dialog shows

@@ -481,6 +481,23 @@ export interface BackgroundSubagentInfo {
  * live child and no way to resume (resume not requested/available, or the session's record
  * is unrecoverable).
  */
+/** A host can deliver to a child already driven by another runtime in the same authorized Project. */
+export interface HostedSubagentAccess {
+  access(options: {
+    prompt: string;
+    abort: boolean;
+    yieldMs: number;
+    signal?: AbortSignal;
+  }): Promise<{ action?: string; text?: string; running: boolean }>;
+}
+
+export type SubagentResolver = (handle: string) => Promise<{
+  sessionId: string;
+  agentId: string | null;
+  alias: string;
+  hosted?: HostedSubagentAccess;
+} | null>;
+
 export type SubagentMessageOutcome = "steered" | "started" | "resumed" | "busy" | "gone";
 
 /** Options of a host-initiated subagent message (see EnvironmentInterface.sendToBackgroundSubagent). */
@@ -491,7 +508,7 @@ export interface SubagentMessageOptions {
    * re-managed, and the text starts its next round. `agentId` names the Agent that owns the
    * child session (the host reads it from its session registry).
    */
-  resume?: { agentId: string };
+  resume?: { agentId: string; subagentId?: string };
 }
 
 /**
@@ -528,6 +545,8 @@ export interface EnvironmentInterface {
    * listBackgroundCommands.
    */
   hasRunningBackgroundSubagents?(): boolean;
+  /** On parent removal, close child admission immediately and drain pending revivals and runs. */
+  disposeSubagents?(): Promise<void>;
   /**
    * All live subagent child sessions (foreground-window ones included), for a host UI's
    * subagents panel. Optional, like listBackgroundCommands.
@@ -582,6 +601,7 @@ export interface EnvironmentInterface {
    * Window sinks and standing sinks keep precedence while present. Optional: hosts that
    * never attach one (e.g. the CLI) keep the poll-window-only approval semantics.
    */
+  setSubagentResolver?(resolve: SubagentResolver): void;
   setSubagentApprovalFallback?(approve: ApproveFn): void;
   /**
    * Refreshes the listen-port probe behind `BackgroundCommandInfo.serviceUrl` for running

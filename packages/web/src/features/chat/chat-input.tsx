@@ -134,6 +134,7 @@ import { S } from "../../lib/strings";
 import { useAgentAvatarSrc } from "../../lib/agent-avatar";
 import { formatBytes, humanizeTokens } from "../../lib/format";
 import { useDictation } from "./voice/dictation";
+import { useDraftHeight } from "./use-draft-height";
 import { fitTextarea } from "../../lib/textarea-fit";
 import { useLocale } from "../../state/locale";
 import { useAuth } from "../../state/auth";
@@ -182,6 +183,7 @@ import { ContextGauge } from "./context-gauge";
 import { splitDroppedFiles } from "../../lib/file-drop";
 import { isLongPaste, longPasteFileName } from "../../lib/long-paste";
 import { splitBySize } from "../../lib/upload-limits";
+import type { DraftUploads } from "../../lib/draft-uploads";
 import type { ComposerReference } from "../../lib/workspace-tree";
 import { ReferenceChip } from "./reference-chip";
 import { readSteerMode, writeSteerMode } from "./steer-mode";
@@ -404,6 +406,7 @@ function PlusMenu({
 interface SlashCommand {
   cmd: string;
   desc: string;
+  modeName?: string;
   run: () => void;
 }
 
@@ -623,6 +626,7 @@ export function ChatInput({
   currentAgentId,
   skills,
   initialSkills,
+  initialSteeringSkills,
   initialGoal,
   goalPlugin = null,
   switches,
@@ -637,8 +641,11 @@ export function ChatInput({
   initialPendingModelRef,
   onPendingModelChange,
   controlRef,
+  draftUploads,
+  resizableDraft = false,
   variant = "session",
 }: {
+  draftUploads?: DraftUploads;
   status: SessionStatus;
   /**
    * Returns whether it succeeded: on failure the input draft is kept (not cleared).
@@ -845,6 +852,8 @@ export function ChatInput({
    * in that list are pruned.
    */
   initialSkills?: string[];
+  /** The subset explicitly chosen for the running task in this draft. */
+  initialSteeringSkills?: string[] | undefined;
   /** Start in goal mode (a plugin's quick start whose demo is a goal): read once on mount. */
   initialGoal?: boolean;
   /**
@@ -862,7 +871,7 @@ export function ChatInput({
   /** A notice drawn as the composer card's top band (`ComposerBanner`): what Send waits for. */
   banner?: ReactNode;
   /** Callback when selected skills change (check/prune; the clear after a successful send does not call back, same as onTextChange). */
-  onSkillsChange?: (names: string[]) => void;
+  onSkillsChange?: (names: string[], steering?: string[]) => void;
   /** Draft's initial text (restored on mount; paired with onTextChange for draft auto-caching). */
   initialText?: string;
   /**
@@ -901,6 +910,8 @@ export function ChatInput({
    * model or agent.
    */
   variant?: "session" | "subagent";
+  /** The start page can give a long draft more writing space. */
+  resizableDraft?: boolean;
   /**
    * Handle for the one thing a parent reaches in and does: the draft screen's example cards
    * fill this composer (see ComposerControl). A ref rather than a `fill` prop because it is a
@@ -920,11 +931,17 @@ export function ChatInput({
   /** Live text mirror for slash-command run() closures (the commands memo deliberately doesn't depend on text). */
   const textRef = useRef(text);
   textRef.current = text;
-  const [images, setImages] = useState<string[]>([]);
+  const [images, setImages] = useState<string[]>(() => draftUploads?.images ?? []);
   // File attachments picked from the "+" menu (any type): held as base64 data URLs, exactly
   // like images — a draft has no Session yet, so there is nothing to upload them to ahead of
   // time; they travel with the task request and the server files them into the scratchpad.
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachments, setAttachments] = useState<Attachment[]>(() => draftUploads?.files ?? []);
+  useLayoutEffect(() => {
+    if (draftUploads) {
+      draftUploads.images = images;
+      draftUploads.files = attachments;
+    }
+  }, [images, attachments, draftUploads]);
   /**
    * Quotations staged from the Files panel. Held here rather than in the draft cache, exactly
    * like attachments: what they quote is a file on disk that may have moved on by the time a
@@ -955,6 +972,7 @@ export function ChatInput({
   const [pendingModel, setPendingModel] = useState<ModelInfo | null>(null);
   // Selected skills (dropdown checklist, multi-select): initial value comes from draft restore (quick-invoke pre-selection), cleared on successful send.
   const [selectedSkills, setSelectedSkills] = useState<string[]>(initialSkills ?? []);
+  const [steeringSkills, setSteeringSkills] = useState<string[]>(initialSteeringSkills ?? []);
   // Cursor position (tracked via onChange/onSelect): the slash menu matches the token at the caret.
   const [caret, setCaret] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -1155,7 +1173,7 @@ export function ChatInput({
     stagedRoute,
     hasHandoffTarget: target !== null,
     hasPendingModel: pendingModel !== null,
-    hasText: text.trim().length > 0,
+    hasText: text.trim().length > 0 || steeringSkills.some((name) => selectedSkills.includes(name)),
     hasImages: images.length > 0,
     hasFiles: attachments.length > 0,
     hasContent: draftHasContent,
@@ -1321,9 +1339,13 @@ export function ChatInput({
     (name: string) => {
       const next = toggleSkillName(selectedSkills, name);
       setSelectedSkills(next);
-      onSkillsChange?.(next);
+      const steering = next.filter(
+        (skill) => steeringSkills.includes(skill) || (running && skill === name),
+      );
+      setSteeringSkills(steering);
+      onSkillsChange?.(next, steering);
     },
-    [selectedSkills, onSkillsChange],
+    [selectedSkills, steeringSkills, running, onSkillsChange],
   );
 
   /** The text the last fill put in the box, so a fill over it untouched does not ask (fillPrompt). */
@@ -1345,9 +1367,11 @@ export function ChatInput({
       lastFillRef.current = fill.text;
       setCaret(0);
       if (
+        steeringSkills.length > 0 ||
         fill.skills.length !== selectedSkills.length ||
         fill.skills.some((name, i) => name !== selectedSkills[i])
       ) {
+        setSteeringSkills([]);
         setSelectedSkills(fill.skills);
         onSkillsChange?.(fill.skills);
       }
@@ -1363,7 +1387,7 @@ export function ChatInput({
         el.scrollTop = 0;
       });
     },
-    [skills, selectedSkills, onTextChange, onSkillsChange],
+    [skills, selectedSkills, steeringSkills, onTextChange, onSkillsChange],
   );
   /**
    * Every fill passes here, whichever surface sent it (an example task, a saved shortcut, a
@@ -1409,8 +1433,8 @@ export function ChatInput({
       setText(next);
       onTextChange?.(next);
     };
-    return [
-      ...(onCompact
+    const items: SlashCommand[] = [
+      ...(!running && onCompact
         ? [
             {
               cmd: "/compact",
@@ -1424,7 +1448,7 @@ export function ChatInput({
         : []),
       // Goal mode is offered wherever a main conversation is composed, the draft included (its
       // first send starts the goal): only the subagent variant offers no way in.
-      ...(variant !== "subagent"
+      ...(!running && variant !== "subagent"
         ? [
             {
               cmd: "/goal",
@@ -1440,7 +1464,7 @@ export function ChatInput({
       // draft state has its own model picker). Gated on the model list being loaded: without
       // it the picker would open empty. Running the command consumes the /model token (like
       // /compact) and opens the picker; the rest of the draft stays.
-      ...(onSwitchModel && models && models.length > 0
+      ...(!running && onSwitchModel && models && models.length > 0
         ? [
             {
               cmd: "/model",
@@ -1457,7 +1481,7 @@ export function ChatInput({
       // same way too: the parent passes onHandoff for an active Session only, because a draft
       // has nothing to hand over (and already picks its Agent in the draft page's own
       // selector). Candidates must exist, or the picker would open empty.
-      ...(onHandoff && agents.length > 0
+      ...(!running && onHandoff && agents.length > 0
         ? [
             {
               cmd: "/agent",
@@ -1479,7 +1503,35 @@ export function ChatInput({
         },
       })),
     ];
+    if (!running && !goalOn && switches && variant !== "subagent") {
+      // An installed mode cannot take over a built-in command or an Agent's skill.
+      const taken = new Set([
+        "/compact",
+        "/goal",
+        "/model",
+        "/agent",
+        ...items.map((item) => item.cmd),
+      ]);
+      for (const mode of switches.modes) {
+        if (!mode.composerCommand) continue;
+        const cmd = "/" + mode.composerCommand;
+        if (taken.has(cmd)) continue;
+        taken.add(cmd);
+        items.push({
+          cmd,
+          desc: mode.description || mode.title,
+          modeName: mode.name,
+          run: () => {
+            clearInput();
+            switches.onChange(toggled(switches.on, mode.name));
+          },
+        });
+      }
+    }
+    return items;
   }, [
+    running,
+    switches,
     variant,
     onCompact,
     onSwitchModel,
@@ -1498,7 +1550,11 @@ export function ChatInput({
   // until the caret sits on a different token; suppressed while a switch picker is open (the
   // picker took over the interaction, and its own search box owns the keyboard).
   const slashTok =
-    !running && !compacting && !modelSwitchOpen && !agentSwitchOpen
+    (!running || onSteer !== undefined) &&
+    !busy &&
+    !compacting &&
+    !modelSwitchOpen &&
+    !agentSwitchOpen
       ? matchSlash(text, caret)
       : null;
   slashMatchRef.current = slashTok;
@@ -1625,7 +1681,7 @@ export function ChatInput({
    */
   const autoGrow = () => {
     const el = textareaRef.current;
-    if (!el) return;
+    if (!el || resizableDraft) return;
     fitTextarea(el, (box) => Math.min(box.scrollHeight, 176));
   };
 
@@ -1641,7 +1697,7 @@ export function ChatInput({
    * nothing left to measure again, the composer stayed expanded after every send. A layout
    * effect runs after the commit by construction, and before paint, so the box never flashes.
    */
-  useLayoutEffect(autoGrow, [text]);
+  useLayoutEffect(autoGrow, [text, resizableDraft]);
 
   // History navigation ends the moment the composer text no longer matches the recalled
   // entry — one rule covering user edits, slash-command rewrites and the post-send clear
@@ -1683,8 +1739,10 @@ export function ChatInput({
     const next = selectedSkills.filter((n) => skills.some((s) => s.name === n));
     if (next.length === selectedSkills.length) return;
     setSelectedSkills(next);
-    onSkillsChange?.(next);
-  }, [skills, selectedSkills, onSkillsChange]);
+    const steering = steeringSkills.filter((name) => next.includes(name));
+    setSteeringSkills(steering);
+    onSkillsChange?.(next, steering);
+  }, [skills, selectedSkills, steeringSkills, onSkillsChange]);
 
   /**
    * The two chips are restored from the draft cache by two effects that fire whenever their own
@@ -1762,6 +1820,7 @@ export function ChatInput({
           setText("");
           setImages([]);
           setSelectedSkills([]);
+          setSteeringSkills([]);
           toggleGoal(false);
         }
       } finally {
@@ -1819,6 +1878,7 @@ export function ChatInput({
         setTarget(null);
         setPendingModel(null);
         setSelectedSkills([]);
+        setSteeringSkills([]);
       }
     } finally {
       setBusy(false);
@@ -1848,7 +1908,12 @@ export function ChatInput({
       // for the running agent; all are sent and cleared together — selected skills stay for
       // a normal send (a staged switch chip blocks this branch outright, see midRunAction).
       if (!steerAction) return;
-      const steerText = withReferences(references, text.trim());
+      const invoked = selectedSkills.filter((name) => steeringSkills.includes(name));
+      const typed = withReferences(references, text.trim());
+      const steerText = buildSkillsMessage(
+        invoked,
+        typed || (invoked.length ? S.chat.skillsAutoMessage(invoked) : ""),
+      );
       const steerImages = images;
       const steerFiles = attachments.map((f) => ({ fileName: f.name, dataUrl: f.dataUrl }));
       setBusy(true);
@@ -1860,6 +1925,10 @@ export function ChatInput({
           // (steeringDeliveredCount increases) — see the effect below.
           steerBaseline.current = steeringDeliveredCount ?? 0;
           setSteerPending(true);
+          const remaining = selectedSkills.filter((name) => !invoked.includes(name));
+          setSelectedSkills(remaining);
+          setSteeringSkills([]);
+          if (selectedSkills.length > 0) onSkillsChange?.(remaining, []);
           setText("");
           setImages([]);
           setAttachments([]);
@@ -1879,6 +1948,11 @@ export function ChatInput({
       return;
     }
     if (!canSend) return;
+    const mode = commands.find((item) => item.modeName && item.cmd === text.trim());
+    if (mode) {
+      mode.run();
+      return;
+    }
     await sendNormal();
   };
 
@@ -1931,12 +2005,15 @@ export function ChatInput({
     },
   });
 
+  const resizeFromKeyboard = useDraftHeight(textareaRef, text, resizableDraft);
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (resizeFromKeyboard(e)) return;
     if (dictation.active && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       return;
     }
     if (slashOpen) {
+      if (e.nativeEvent.isComposing) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setSlashIndex((i) => (i + 1) % slashMatches.length);
@@ -1947,7 +2024,7 @@ export function ChatInput({
         setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
         return;
       }
-      if (((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") && !e.nativeEvent.isComposing) {
+      if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
         e.preventDefault();
         activeSlash?.run();
         return;
@@ -1956,6 +2033,8 @@ export function ChatInput({
         // Only closes the popup, doesn't clear the input: with positional matching the `/token`
         // is part of the text body like any other word, and wiping a controlled textarea is not
         // undoable with Ctrl+Z. Reopens if the user keeps typing on another token.
+        e.preventDefault();
+        e.stopPropagation();
         setSlashDismissed(slashTok?.start ?? null);
         return;
       }
@@ -2577,12 +2656,28 @@ export function ChatInput({
           ) : undefined
         }
         textarea={{
+          ...(resizableDraft
+            ? {
+                style: { maxHeight: "none" },
+                "aria-keyshortcuts": "Alt+Shift+ArrowUp Alt+Shift+ArrowDown",
+                "aria-description": S.chat.resizeDraft,
+              }
+            : {}),
           ref: textareaRef,
           value: text,
           autoFocus,
           onChange: (e) => {
-            const value = e.target.value;
-            const caretNow = e.target.selectionStart ?? value.length;
+            let value = e.target.value;
+            let caretNow = e.target.selectionStart ?? value.length;
+            // Typing the separator or pasting a complete command selects the mode and leaves
+            // its body editable. Other slash commands and running-task steering keep their input.
+            const prefix = /^(\/[a-z][a-z0-9-]*)(\s+)/.exec(value);
+            const mode = prefix && commands.find((item) => item.cmd === prefix[1])?.modeName;
+            if (mode && switches && prefix) {
+              if (!switches.on.includes(mode)) switches.onChange([...switches.on, mode]);
+              value = value.slice(prefix[0].length);
+              caretNow = Math.max(0, caretNow - prefix[0].length);
+            }
             setText(value);
             onTextChange?.(value);
             setCaret(caretNow);

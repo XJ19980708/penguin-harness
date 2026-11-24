@@ -27,9 +27,9 @@ import type { AmspRecord } from "@prismshadow/amsp/records";
 import type { EnvironmentServices, ToolDefinitionConfig } from "../../interfaces/index.js";
 import type { BuiltinTool, ToolExecutionContext, ToolResult } from "./types.js";
 import {
+  type ManagedSubagentSession,
   DEFAULT_SUBAGENT_POLL_YIELD_MS,
   DEFAULT_SUBAGENT_YIELD_MS,
-  ManagedSubagentSession,
   resultForSubagentExit,
 } from "./subagent/index.js";
 import { approvalHint } from "./run-subagent.js";
@@ -68,40 +68,6 @@ export function createInputSubagentTool(
         );
         return { status: "fatal" };
       }
-      let session = manager.get(subagentId);
-      if (!session) {
-        // A subagent session is never destroyed the way a process is: an id whose session
-        // left the registry (idle release) resumes through the runner — the same revival the
-        // panel gets. Only an id this parent never allocated, or a missing/failed resume,
-        // still errors.
-        const clue = manager.releasedInfo(subagentId);
-        const runner = services?.subagentRunner;
-        if (clue && runner?.resume && !manager.isDisposed && manager.makeRoom()) {
-          try {
-            const handle = await runner.resume({
-              sessionId: clue.sessionId,
-              ...(clue.agentId !== undefined ? { agentId: clue.agentId } : {}),
-            });
-            const revived = new ManagedSubagentSession(handle, {
-              ...(clue.agentId !== undefined ? { resumeAgentId: clue.agentId } : {}),
-            });
-            manager.track(revived);
-            manager.register(revived); // The id derives from the session tail: same handle as before.
-            session = revived;
-            yield delta(`[subagent ${subagentId} resumed]\n`);
-          } catch {
-            session = undefined;
-          }
-        }
-      }
-      if (!session) {
-        yield delta(
-          `[input_subagent error: unknown subagent_id ${subagentId} ` +
-            `(not from this conversation, or its session could not be resumed)]`,
-        );
-        return { status: "fatal" };
-      }
-
       const prompt = typeof args["prompt"] === "string" ? (args["prompt"] as string) : "";
       const empty = prompt.trim().length === 0;
       const yieldMs = clampYield(
@@ -109,6 +75,68 @@ export function createInputSubagentTool(
         empty ? DEFAULT_SUBAGENT_POLL_YIELD_MS : DEFAULT_SUBAGENT_YIELD_MS,
         definition.timeoutMs,
       );
+
+      if (signal?.aborted) return { status: "aborted" };
+      let session: ManagedSubagentSession | undefined;
+      try {
+        const resolved = await manager.resolveHistorical?.(subagentId);
+        if (resolved?.hosted) {
+          const result = await resolved.hosted.access({
+            prompt,
+            abort: args["abort"] === true,
+            yieldMs,
+            ...(signal ? { signal } : {}),
+          });
+          if (signal?.aborted) return { status: "aborted" };
+          if (result.action) yield delta(result.action + "\n");
+          if (result.text) yield delta(result.text);
+          return {
+            status: "completed",
+            note: `[subagent ${result.running ? "still running" : "idle"} with subagent_id ${subagentId}]`,
+          };
+        }
+        const clue = resolved ?? manager.localTarget(subagentId);
+        session = clue ? manager.bySessionId(clue.sessionId) : undefined;
+        if (!session) {
+          const runner = services?.subagentRunner;
+          if (clue?.agentId === null) {
+            yield delta(
+              `[input_subagent error: the original child for ${subagentId} is missing and cannot be resumed]`,
+            );
+            return { status: "fatal" };
+          }
+          if (clue && runner) {
+            if (!manager.bySessionId(clue.sessionId) && !manager.makeRoom()) {
+              yield delta(
+                `[input_subagent error: all subagent slots are busy; retry when one becomes idle]`,
+              );
+              return { status: "fatal" };
+            }
+            session =
+              (await manager.restore(
+                {
+                  sessionId: clue.sessionId,
+                  ...(clue.agentId !== undefined ? { agentId: clue.agentId } : {}),
+                },
+                runner,
+                "alias" in clue && typeof clue.alias === "string" ? clue.alias : subagentId,
+                signal,
+              )) ?? undefined;
+            if (signal?.aborted || manager.isDisposed) return { status: "aborted" };
+            if (session) yield delta(`[subagent ${subagentId} resumed]\n`);
+          }
+        }
+      } catch (err) {
+        yield delta(`[input_subagent error: ${err instanceof Error ? err.message : String(err)}]`);
+        return { status: "fatal" };
+      }
+      if (!session) {
+        yield delta(
+          `[input_subagent error: unknown subagent_id ${subagentId} ` +
+            `(no accessible subagent Session has this ID or suffix)]`,
+        );
+        return { status: "fatal" };
+      }
 
       if (signal?.aborted) return { status: "aborted" };
 

@@ -269,10 +269,28 @@ describe("models preset & catalog enrichment", () => {
     // A row that speaks another protocol than its group, or on another path, stores exactly
     // that difference: OpenCode Go's Messages rows their protocol and endpoint, its Chat
     // Completions rows their protocol on the group's endpoint. Go rows follow the shared MMSP connection.
-    const messagesRow = pick(body, "opencode-go", "qwen3.8-max");
+    // Both Qwen Max versions are served by Go. New Projects seed the newer Max tier,
+    // while the catalog retains its predecessor and its native settings for saved Projects.
+    expect(catalogEntryFor("opencode-go", "qwen3.8-max")).toMatchObject({
+      retired: true,
+      clientType: "ant-messages",
+      baseUrl: "https://opencode.ai/inference/go/anthropic",
+    });
+    for (const modelId of ["hy4-flash", "qwen4-max"]) {
+      expect(pick(body, "tokendance", modelId)).toMatchObject({
+        contextWindow: 1_000_000,
+        effective: {
+          baseUrl: "https://tokendance.space/gateway/v1",
+          baseUrlSource: "provider",
+          clientType: "openai-chat",
+          clientTypeSource: "provider",
+        },
+      });
+    }
+    const messagesRow = pick(body, "opencode-go", "qwen4-max");
     expect(messagesRow.clientType).toBe("ant-messages");
     expect(messagesRow.effective).toMatchObject({
-      baseUrl: catalogEntryFor("opencode-go", "qwen3.8-max")!.baseUrl,
+      baseUrl: catalogEntryFor("opencode-go", "qwen4-max")!.baseUrl,
       baseUrlSource: "model",
       clientTypeSource: "model",
     });
@@ -2479,6 +2497,29 @@ describe("preset sync: add new models / restore defaults", () => {
     expect((await stat(cfgFile())).mtimeMs).toBe(mtimeMs);
   });
 
+  it("adds a missing TokenDance preset once while preserving the user's Qwen connection", async () => {
+    const preset = (await (await api.get(url())).json()) as ModelsResponse;
+    const edited = asEntries(preset)
+      .filter((m) => !isPair("tokendance", "hy4-flash")(m))
+      .map((m) =>
+        isPair("tokendance", "qwen4-max")(m)
+          ? { ...m, baseUrl: "https://private.example/v1", clientType: "openai-responses" }
+          : m,
+      );
+    expect((await api.put(url(), { models: edited })).status).toBe(200);
+    const added = (await (await sync("add")).json()) as PresetSyncResponse;
+    expect(added.added).toBe(1);
+    expect(pick(added, "tokendance", "hy4-flash").discount).toBe(0.5);
+    expect(pick(added, "tokendance", "qwen4-max").effective).toMatchObject({
+      baseUrl: "https://private.example/v1",
+      clientType: "openai-responses",
+    });
+    expect(pick(added, "opencode-go", "qwen4-max")).toEqual(
+      pick(preset, "opencode-go", "qwen4-max"),
+    );
+    expect(await (await sync("add")).json()).toMatchObject({ added: 0, restored: 0 });
+  });
+
   it("adding new models brings a scheduled preset back with its seller's promotion on top of the off-peak tier, and leaves a row already there without one as it was", async () => {
     const preset = (await (await api.get(url())).json()) as ModelsResponse;
     const scheduled = catalogEntryFor("tokendance", "deepseek-v4.1-flash")!;
@@ -2527,7 +2568,7 @@ describe("preset sync: add new models / restore defaults", () => {
       // OpenRouter, pointed at a proxy: one preset dropped.
       .filter(without("openrouter", ["anthropic/claude-opus-4.8"]))
       // OpenCode Go, on its catalog endpoint: a Messages preset dropped.
-      .filter(without("opencode-go", ["qwen3.8-max"]))
+      .filter(without("opencode-go", ["qwen4-max"]))
       // TokenDance, its base URL cleared: one preset dropped.
       .filter(without("tokendance", ["glm-5.3"]))
       // Fireworks, its table cleared but its models kept: one preset dropped.
@@ -2565,11 +2606,9 @@ describe("preset sync: add new models / restore defaults", () => {
       baseUrlSource: "provider",
       apiKeySource: "provider",
     });
-    const messages = pick(body, "opencode-go", "qwen3.8-max");
+    const messages = pick(body, "opencode-go", "qwen4-max");
     expect(messages.clientType).toBe("ant-messages");
-    expect(messages.credential?.baseUrl).toBe(
-      catalogEntryFor("opencode-go", "qwen3.8-max")!.baseUrl,
-    );
+    expect(messages.credential?.baseUrl).toBe(catalogEntryFor("opencode-go", "qwen4-max")!.baseUrl);
     // A table lacking the field: the row carries the catalog's value itself, so it never
     // falls to the client's default endpoint with the group's key.
     const glm = pick(body, "tokendance", "glm-5.3");
@@ -2639,7 +2678,7 @@ describe("preset sync: add new models / restore defaults", () => {
         if (isPair("penguin-go", "go-only-model")(m)) return { ...m, discount: 0.25 };
         if (isPair(retired.provider, retired.modelId)(m)) return { ...m, discount: 0.5 };
         // Its own endpoint dropped: it would run on the group's Chat Completions path.
-        if (isPair("opencode-go", "qwen3.8-max")(m)) return { ...m, baseUrl: null };
+        if (isPair("opencode-go", "qwen4-max")(m)) return { ...m, baseUrl: null };
         return m;
       });
     const put = await api.put(url(), {

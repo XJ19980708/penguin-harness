@@ -27,15 +27,18 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
+import { parseDocument } from "yaml";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   hooksDir,
+  installPlugin,
   libraryPlugin,
   librarySkill,
   loadPreinstalledPlugins,
   pluginContentVersion,
   skillsDir,
+  systemConfigPath,
   usePushedPluginLibrary,
 } from "@prismshadow/penguin-core";
 import type {
@@ -130,6 +133,80 @@ describe("skills api", () => {
     expect(res.status).toBe(201);
   }
 
+  it("reports distinct installed packages for each visible Agent without returning their identities", async () => {
+    projectId = await newProject();
+    const route = `/api/projects/${projectId}/agents`;
+    const created = await owner.post(route, { agentId: "counted", defaultPlugins: false });
+    expect(created.status).toBe(201);
+    expect(((await created.json()) as AgentCreateResponse).agent.pluginCount).toBe(0);
+    const carried = await owner.post(route, {
+      agentId: "other_count",
+      defaultPlugins: false,
+      plugins: ["data-analysis"],
+    });
+    expect(carried.status).toBe(201);
+    expect(((await carried.json()) as AgentCreateResponse).agent.pluginCount).toBe(1);
+    const list = async () => ((await (await member.get(route)).json()) as AgentsResponse).agents;
+    const summary = async (id: string) => (await list()).find((agent) => agent.agentId === id)!;
+    expect(await summary("counted")).toMatchObject({ pluginCount: 0, skillCount: 0 });
+    const system = await summary("system_agent");
+    expect(system.system).toBe(true);
+    expect(typeof system.pluginCount).toBe("number");
+    expect(await member.get(plugins("system_agent"))).toHaveProperty("status", 200);
+    expect((await outsider.get(route)).status).toBe(404);
+
+    expect((await member.post(plugins("counted"), { names: ["agent-development"] })).status).toBe(
+      201,
+    );
+    const multiSkill = libraryPlugin("agent-development")!;
+    expect(multiSkill.skills.length).toBeGreaterThan(1);
+    expect(await summary("counted")).toMatchObject({
+      pluginCount: 1,
+      skillCount: multiSkill.skills.length,
+    });
+    expect((await member.post(plugins("counted"), { names: ["data-analysis"] })).status).toBe(201);
+    const multiple = await summary("counted");
+    expect(multiple).toMatchObject({
+      pluginCount: 2,
+      skillCount: skillNamesOf("agent-development", "data-analysis").length,
+    });
+    expect(multiple).not.toHaveProperty("mcpPluginNames");
+    expect(multiple).not.toHaveProperty("pluginNames");
+    expect(await summary("other_count")).toMatchObject({ pluginCount: 1 });
+
+    // Two MCP servers can come from the same package, and the Agent can also configure its own.
+    const configPath = systemConfigPath(t.root, projectId, "counted");
+    const config = parseDocument(await fs.readFile(configPath, "utf8"));
+    const stdio = { command: "unused-for-listing" };
+    config.setIn(
+      ["tools", "mcpServers"],
+      [
+        { name: "first", plugin: "detached-package", config: stdio },
+        { name: "second", plugin: "detached-package", config: stdio },
+        { name: "already-counted", plugin: "agent-development", config: stdio },
+        { name: "handwritten", config: stdio },
+      ],
+    );
+    await fs.writeFile(configPath, String(config));
+    expect(await summary("counted")).toMatchObject({ pluginCount: 3 });
+    expect(await summary("other_count")).toMatchObject({ pluginCount: 1 });
+    // A library workbench and Skill installed from the same package add one package.
+    expect((await member.post(plugins("counted"), { names: ["use-bento-slides"] })).status).toBe(
+      201,
+    );
+    expect(await summary("counted")).toMatchObject({ pluginCount: 4 });
+
+    // The platform may provision Agent parts on System; project members still cannot mutate it.
+    expect(
+      (await member.post(plugins("system_agent"), { names: ["agent-development"] })).status,
+    ).toBe(409);
+    await installPlugin(t.root, projectId, "system_agent", multiSkill);
+    expect(await summary("system_agent")).toMatchObject({
+      system: true,
+      pluginCount: system.pluginCount! + 1,
+    });
+  });
+
   it("GET /api/plugins: categories with plugin metadata, skills and hook points, without sending bodies", async () => {
     const res = await member.get("/api/plugins");
     expect(res.status).toBe(200);
@@ -155,11 +232,13 @@ describe("skills api", () => {
       expect(plugin.version, plugin.name).toBe(libraryPlugin(plugin.name)!.version);
       expect(plugin.version, plugin.name).toMatch(/^\d+\.\d+\.\d+/);
       expect(plugin.source, plugin.name).toBe("builtin");
-      // Every plugin ships something: a Skill, a hook package, or (an app-only plugin) a workbench.
+      // Some packages contribute only a server module, such as the native Git engine.
       expect(
         plugin.skills.length > 0 ||
           plugin.hooks.length > 0 ||
-          (plugin.workbenches ?? []).length > 0,
+          (plugin.workbenches ?? []).length > 0 ||
+          plugin.mcpServers.length > 0 ||
+          plugin.modules === true,
         plugin.name,
       ).toBe(true);
       for (const skill of plugin.skills) {
@@ -324,7 +403,10 @@ describe("skills api", () => {
     const body = (await res.json()) as AgentSkillsResponse;
     // loadPreinstalledSkills keeps loadLibrarySkills' name sort, matching the installed-list ordering.
     expect(body.skills.map((s) => s.name)).toEqual(preinstalledSkillNames());
-    // use-claude-code and humanizer ship in the library marked `preinstall: false`: their skills are not present here.
+    // The externally shipped defaults keep their Skill names. Optional Apps are absent.
+    expect(body.skills.map((s) => s.name)).toEqual(
+      expect.arrayContaining(["a2ui", "plugin-porting", "firecrawl"]),
+    );
     expect(body.skills.map((s) => s.name)).not.toContain("remote-claude-code");
     expect(body.skills.map((s) => s.name)).not.toContain("humanizer");
     // The installed list likewise passes through the Chinese and short descriptions
@@ -336,29 +418,24 @@ describe("skills api", () => {
       expect(skill.icon?.url, skill.name).toContain(`/skills/${skill.name}/icon?rev=`);
     }
 
-    // Manual install from the library still works for a preinstall:false skill.
-    const manual = await member.post(plugins("default_agent"), {
-      names: ["use-claude-code"],
-    });
+    // Optional library Skills still require an explicit install.
+    const manual = await member.post(plugins("default_agent"), { names: ["agent-company"] });
     expect(manual.status).toBe(201);
-    const withManual = (await manual.json()) as AgentSkillsResponse;
-    expect(withManual.skills.map((s) => s.name)).toContain("remote-claude-code");
-    // A multi-file skill: the file its SKILL.md references is installed alongside SKILL.md,
-    // byte-identical to the library source (subdirectory preserved).
-    const aux = "reference/persistent-session.md";
-    const refPath = path.join(
-      skillsDir(t.root, projectId, "default_agent"),
-      "remote-claude-code",
-      "reference",
-      "persistent-session.md",
-    );
-    expect(await fs.readFile(refPath, "utf8")).toBe(
-      librarySkill("remote-claude-code")!.skill.files![aux],
+    expect(((await manual.json()) as AgentSkillsResponse).skills.map((s) => s.name)).toContain(
+      "company-setup",
     );
 
     await createPlainAgent("fresh_agent");
     const fresh = (await (await member.get(base("fresh_agent"))).json()) as AgentSkillsResponse;
     expect(fresh.skills).toEqual([]);
+    expect((await member.post(plugins("fresh_agent"), { names: ["skill-porting"] })).status).toBe(
+      201,
+    );
+    const aux = "scripts/normalize-skills.mjs";
+    const refPath = path.join(skillsDir(t.root, projectId, "fresh_agent"), "plugin-porting", aux);
+    expect(await fs.readFile(refPath, "utf8")).toBe(
+      librarySkill("plugin-porting")!.skill.files![aux],
+    );
   });
 
   it("agent create seeds the picked library skills; the files land verbatim and the card count follows", async () => {

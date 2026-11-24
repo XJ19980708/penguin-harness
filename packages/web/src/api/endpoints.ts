@@ -1000,6 +1000,7 @@ export const deleteAgentApiKey = (
 
 /** Paging and filters of {@link listSessions}. */
 export interface ListSessionsOptions {
+  search?: string;
   /** Rows to skip, in creation order. Exclusive with `before`. */
   offset?: number;
   limit: number;
@@ -1039,6 +1040,7 @@ export const listSessions = (
 ) => {
   const qs = opts
     ? `?limit=${opts.limit}` +
+      (opts.search ? `&search=${encodeURIComponent(opts.search)}` : "") +
       (opts.offset !== undefined ? `&offset=${opts.offset}` : "") +
       (opts.order ? `&order=${opts.order}` : "") +
       (opts.before ? `&before=${encodeURIComponent(activityCursorParam(opts.before))}` : "") +
@@ -1184,10 +1186,15 @@ export const getSession = (sessionId: string, machineId?: string | null) =>
     machineId === undefined ? {} : { server: machineId },
   );
 
-export const patchSession = (sessionId: string, body: SessionPatchRequest) =>
+export const patchSession = (
+  sessionId: string,
+  body: SessionPatchRequest,
+  machineId?: string | null,
+) =>
   apiFetch<SessionResponse>(`/api/sessions/${encodeURIComponent(sessionId)}`, {
     method: "PATCH",
     body,
+    ...(machineId !== undefined && { server: machineId }),
   });
 
 export const deleteSession = (sessionId: string) =>
@@ -1515,6 +1522,20 @@ export const postSteer = (sessionId: string, body: SteerRequest) =>
     body,
   });
 
+export interface ChildSessionEntry {
+  sessionId: string;
+  agentId: string | null;
+  spawnedAt: string;
+  turnKey: string;
+  title: string | null;
+}
+
+export const getChildSessions = (sessionId: string, before?: string, machineId?: string | null) =>
+  apiFetch<{ items: ChildSessionEntry[]; nextCursor: string | null }>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/subagents`,
+    { query: { before, limit: 32 }, ...(machineId !== undefined && { server: machineId }) },
+  );
+
 /** Panel message to one subagent child (#272) — a user input on the child, whatever its state: steered mid-run, started on an idle child, resumed when the released session was revived (the child runs at its own Session's thinking level; pin it with patchSession). 404 subagent_gone when nothing can be revived, 409 subagent_busy when the child cannot take it right now. */
 export const messageSubagent = (sessionId: string, childSessionId: string, text: string) =>
   apiFetch<SubagentMessageResponse>(
@@ -1778,8 +1799,15 @@ export const getAgentDeletion = (projectId: string, deletionId: string, machineI
     { server: machineId },
   );
 
-export const listWorkspaceFiles = (sessionId: string, path: string) =>
-  apiFetch<WorkspaceFilesResponse>(`/api/sessions/${sessionId}/files`, { query: { path } });
+export const listWorkspaceFiles = (
+  sessionId: string,
+  path: string,
+  machineId: string | null = machineForSession(sessionId),
+) =>
+  apiFetch<WorkspaceFilesResponse>(`/api/sessions/${sessionId}/files`, {
+    server: machineId,
+    query: { path },
+  });
 
 /** File content URL (inline preview / download=1 triggers download; usable directly in <a>/<img>/fetch). */
 /**
@@ -1793,10 +1821,15 @@ export const listWorkspaceFiles = (sessionId: string, path: string) =>
  * resulting failure as "preview not supported for this type", since a file it cannot read
  * is indistinguishable from one it cannot render.
  */
-export const workspaceFileUrl = (sessionId: string, path: string, download = false): string =>
+export const workspaceFileUrl = (
+  sessionId: string,
+  path: string,
+  download = false,
+  machineId: string | null = machineForSession(sessionId),
+): string =>
   apiUrl(
     `/api/sessions/${sessionId}/files/content?path=${encodeURIComponent(path)}${download ? "&download=1" : ""}`,
-    machineForSession(sessionId),
+    machineId,
   );
 
 /**
@@ -1812,8 +1845,17 @@ export const workspaceFileUrl = (sessionId: string, path: string, download = fal
  * Falls back server-side to the sandboxed same-origin preview when the deployment has no
  * usable preview origin; `previewIsolated` from /api/me says so in advance.
  */
-export const workspaceFilePreviewUrl = (sessionId: string, path: string): string =>
-  `/api/sessions/${sessionId}/files/preview-redirect?path=${encodeURIComponent(path)}`;
+export const workspaceFilePreviewUrl = (
+  sessionId: string,
+  path: string,
+  machineId: string | null = machineForSession(sessionId),
+): string =>
+  machineId === null
+    ? `/api/sessions/${sessionId}/files/preview-redirect?path=${encodeURIComponent(path)}`
+    : apiUrl(
+        `/api/sessions/${sessionId}/files/content?path=${encodeURIComponent(path)}&preview=1`,
+        machineId,
+      );
 
 /**
  * Opens the file's directory in the machine's own file manager, selecting the file where the
@@ -1821,8 +1863,16 @@ export const workspaceFilePreviewUrl = (sessionId: string, path: string): string
  * was not spawned by a shell and 403 `desktop_shell_only` for a browser session beside one,
  * since it cannot tell that browser from a remote one (see lib/account-menu.ts).
  */
-export const revealWorkspaceFile = (sessionId: string, path: string) =>
-  apiFetch<void>(`/api/sessions/${sessionId}/files/reveal`, { method: "POST", query: { path } });
+export const revealWorkspaceFile = (
+  sessionId: string,
+  path: string,
+  machineId: string | null = machineForSession(sessionId),
+) =>
+  apiFetch<void>(`/api/sessions/${sessionId}/files/reveal`, {
+    server: machineId,
+    method: "POST",
+    query: { path },
+  });
 
 /**
  * Writes a Workspace file whole. `ifVersion` is the marker a previous read returned in its
@@ -1838,8 +1888,10 @@ export const uploadWorkspaceFile = (
   path: string,
   dataBase64: string,
   ifVersion?: string,
+  machineId: string | null = machineForSession(sessionId),
 ): Promise<string | null> =>
   apiFetchWithMeta<void>(`/api/sessions/${sessionId}/files/content`, {
+    server: machineId,
     method: "PUT",
     body: { dataBase64, ifVersion } satisfies FilesWriteRequest,
     query: { path },
@@ -1849,8 +1901,16 @@ export const uploadWorkspaceFile = (
  * Creates one empty text file or one folder. Missing parent directories are made; anything
  * already at the path is refused with 409 `target_exists` and nothing is written.
  */
-export const createWorkspaceEntry = (sessionId: string, body: FilesCreateRequest) =>
-  apiFetch<void>(`/api/sessions/${sessionId}/files/create`, { method: "POST", body });
+export const createWorkspaceEntry = (
+  sessionId: string,
+  body: FilesCreateRequest,
+  machineId: string | null = machineForSession(sessionId),
+) =>
+  apiFetch<void>(`/api/sessions/${sessionId}/files/create`, {
+    server: machineId,
+    method: "POST",
+    body,
+  });
 
 /**
  * Moves or renames a Workspace file or folder. `ifVersion` (see {@link uploadWorkspaceFile})
@@ -1860,16 +1920,30 @@ export const createWorkspaceEntry = (sessionId: string, body: FilesCreateRequest
  * an overwrite, and a folder cannot move into itself. `to`'s parent directory is created when it
  * is missing.
  */
-export const moveWorkspaceFile = (sessionId: string, body: FilesMoveRequest) =>
-  apiFetch<void>(`/api/sessions/${sessionId}/files/move`, { method: "POST", body });
+export const moveWorkspaceFile = (
+  sessionId: string,
+  body: FilesMoveRequest,
+  machineId: string | null = machineForSession(sessionId),
+) =>
+  apiFetch<void>(`/api/sessions/${sessionId}/files/move`, {
+    server: machineId,
+    method: "POST",
+    body,
+  });
 
 /**
  * Deletes a Workspace file. `ifVersion` is the same marker a write carries: with it, a file
  * the Agent rewrote since the panel read it is refused with 409 `file_changed` instead of
  * being removed. Files only — a directory is a 400.
  */
-export const deleteWorkspaceFile = (sessionId: string, path: string, ifVersion?: string) =>
+export const deleteWorkspaceFile = (
+  sessionId: string,
+  path: string,
+  ifVersion?: string,
+  machineId: string | null = machineForSession(sessionId),
+) =>
   apiFetch<void>(`/api/sessions/${sessionId}/files/content`, {
+    server: machineId,
     method: "DELETE",
     query: { path, ifVersion },
   });
@@ -1880,8 +1954,15 @@ export const deleteWorkspaceFile = (sessionId: string, path: string, ifVersion?:
  * hits are then the most relevant ones rather than all of them. An empty query is a 400 — the
  * caller decides what an empty search box shows, and it is never "every file".
  */
-export const searchWorkspaceFiles = (sessionId: string, q: string) =>
-  apiFetch<WorkspaceSearchResponse>(`/api/sessions/${sessionId}/files/search`, { query: { q } });
+export const searchWorkspaceFiles = (
+  sessionId: string,
+  q: string,
+  machineId: string | null = machineForSession(sessionId),
+) =>
+  apiFetch<WorkspaceSearchResponse>(`/api/sessions/${sessionId}/files/search`, {
+    server: machineId,
+    query: { q },
+  });
 
 // Workspace files by directory ----------------------------------------------------------------
 
@@ -3188,7 +3269,7 @@ export const removeWorkbench = (
     server: machineId,
   });
 /**
- * The sidebar setting (any member): `false` writes the installation's `.hidden-from-sidebar`
+ * The legacy installation setting (any member): `false` writes its `.hidden-from-sidebar`
  * marker, `true` removes it. Nothing reloads and no version is recorded.
  */
 export const setWorkbenchSidebar = (
@@ -3220,10 +3301,13 @@ export const setWorkbenchAppCenter = (
  * it is THAT machine's list, read through this server's proxy, its icons re-rooted onto it; the
  * arrangement that counts is always this server's.
  */
-export const getAppCenter = (projectId: string, machineId: string | null = null) =>
-  apiFetch<AppCenterResponse>(`/api/projects/${encodeURIComponent(projectId)}/app-center`, {
-    server: machineId,
-  }).then((r) => ({ ...r, shortcuts: iconsOn(r.shortcuts, machineId) }));
+export const getAppCenter = (projectId: string, machineId: string | null = null, hidden = false) =>
+  apiFetch<AppCenterResponse>(
+    `/api/projects/${encodeURIComponent(projectId)}/app-center${hidden ? "/hidden" : ""}`,
+    {
+      server: machineId,
+    },
+  ).then((r) => ({ ...r, shortcuts: iconsOn(r.shortcuts, machineId) }));
 /** Stores the viewer's arrangement of the Project's App Center; null restores the server's order. */
 export const putAppCenterLayout = (projectId: string, layout: AppCenterLayout | null) =>
   apiFetch<AppCenterLayoutResponse>(

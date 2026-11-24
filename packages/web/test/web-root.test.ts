@@ -95,6 +95,7 @@ import { DockScope } from "../src/features/dock/dock-scope";
 import { AppCenterWindows } from "../src/features/app-center/app-center-windows";
 import { PinnedBalanceBadge } from "../src/features/models/group-balance";
 import { ProjectSettingsLayer } from "../src/features/projects/project-settings-layer";
+import { FirstWorkbenchLayer } from "../src/features/models/first-workbench-layer";
 import { DefaultModelsLayer } from "../src/features/models/default-models-layer";
 import { ProjectSwitcher } from "../src/features/projects/project-switcher";
 import {
@@ -247,7 +248,12 @@ describe("the booted page table", () => {
         icon: "server",
       },
       { key: "usage", title: en.nav.usage, titleZh: zh.nav.usage, icon: "barChart" },
-      { key: "benchmark", title: "Evaluation Center", titleZh: "评估中心", icon: "trophy" },
+      {
+        key: "benchmark",
+        title: "Self-Evolution Workbench",
+        titleZh: "自进化工作台",
+        icon: "trophy",
+      },
     ]);
     for (const app of apps) expect(glyphOf(app.icon)).not.toBe("");
     for (const app of apps) expect(navPagesOf(pages).some((p) => p.key === app.key)).toBe(false);
@@ -342,6 +348,7 @@ describe("the booted shell slots", () => {
       SettingsLayer,
       ProjectSettingsLayer,
       DefaultModelsLayer,
+      FirstWorkbenchLayer,
       BuiltinBrowserLayer,
       DockScope,
     ]);

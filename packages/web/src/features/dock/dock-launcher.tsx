@@ -43,20 +43,24 @@ import {
   ICON_SIZE,
   LauncherBall,
   LauncherFan,
+  MenuItem,
+  menuPanelClass,
   SPRING_DEFAULT,
   SPRING_MOMENTUM,
   createSpringDriver,
   scrollMovesAnchor,
-  toastInfo,
   usePointerDrag,
   usePrefersReducedMotion,
   type SpringDriver,
 } from "@prismshadow/penguin-ui";
 
+import { useSessionPanelOpener } from "./session-panel-opener";
 import { S } from "../../lib/strings";
 import { toneInk } from "../../lib/tone";
+import { panelAppGlyph } from "./panel-meta";
+import { useSessionShortcuts } from "./session-shortcuts";
 import { useDockPanels } from "./panel-registry";
-import { dockVersion, isDockVisible, isNarrow, openPanel, subscribeDock } from "./dock-state";
+import { dockVersion, isDockVisible, isNarrow, subscribeDock } from "./dock-state";
 import {
   FAN_ENTRY_SIZE,
   LAUNCHER_CAPTION_HEIGHT,
@@ -71,7 +75,6 @@ import {
   readLauncherRatio,
   shouldShowLauncher,
   subscribeLauncherHidden,
-  writeLauncherHidden,
   writeLauncherRatio,
 } from "./dock-launcher-state";
 
@@ -95,6 +98,7 @@ export interface DockLauncherProps {
 
 /** Renders the ball while no dock surface holds its room and the user has not put it away. */
 export function DockLauncher({ agentsPending }: DockLauncherProps) {
+  useSessionPanelOpener();
   useSyncExternalStore(subscribeDock, dockVersion);
   useSyncExternalStore(subscribeLauncherHidden, launcherHiddenVersion);
   const narrow = isNarrow();
@@ -114,6 +118,7 @@ interface FanState {
   /** The geometry the arc was laid out for, frozen at the moment it opened. */
   top: number;
   bodyHeight: number;
+  bodyWidth: number;
 }
 
 interface FanEntry {
@@ -137,6 +142,7 @@ function FloatingLauncher({
   // The panels offered here, in registry order (the built-in browser only in the desktop app's
   // own window): one fan entry each.
   const panels = useDockPanels();
+  const shortcuts = useSessionShortcuts(panels, narrow ? undefined : "right");
   const reducedMotion = usePrefersReducedMotion();
   const reducedMotionRef = useRef(reducedMotion);
   reducedMotionRef.current = reducedMotion;
@@ -197,6 +203,7 @@ function FloatingLauncher({
       phase: "open",
       top: drivers.current?.y.value ?? 0,
       bodyHeight: bodyHeightRef.current,
+      bodyWidth: rootRef.current?.parentElement?.clientWidth ?? 0,
     });
   }, [setFan]);
 
@@ -389,35 +396,24 @@ function FloatingLauncher({
 
   // ------------------------------------------------------------------------------ render
 
-  // Wide: the launcher stands in for the right dock, so it names that dock. Narrow: the two
-  // render as one merged surface, so it names none and the store lands the tab where the
-  // toolbar's own panel buttons land it.
-  const target = narrow ? undefined : "right";
-  const entries: FanEntry[] = panels.map((definition) => ({
-    key: definition.id,
-    label: definition.label(),
-    glyphAt: (size) => <GlyphIcon d={definition.glyph} size={size} />,
-    badge: definition.id === "agents" && agentsPending,
-    testId: `dock-launcher-open-${definition.id}`,
-    // The dock becomes visible with the tab, and the launcher unmounts with it.
-    choose: () => openPanel(definition.id, target, definition.defaultPosition),
-  }));
-  entries.push({
-    key: "hide",
-    label: S.dock.launcherHide,
-    // The struck-through eye, in the muted ink so it reads as a lesser thing than the panels
-    // above it — and keeps reading that way when the ball mirrors it.
-    glyphAt: (size) => <GlyphIcon d={ICONS.eyeOff} size={size} className={toneInk.muted} />,
-    badge: false,
-    testId: "dock-launcher-hide",
-    // Writing the preference unmounts the launcher under its own click, so the toast is
-    // what is left on screen: it says where the ball comes back from.
+  const entries: FanEntry[] = shortcuts.map((entry) => ({
+    key: entry.key,
+    label: entry.label,
+    glyphAt: (size) =>
+      panelAppGlyph(entry.key, size) ?? (
+        <GlyphIcon
+          d={entry.glyph}
+          size={size}
+          className={entry.key === "hide" ? toneInk.muted : undefined}
+        />
+      ),
+    badge: entry.key === "agents" && agentsPending,
+    testId: entry.key === "hide" ? "dock-launcher-hide" : `dock-launcher-open-${entry.key}`,
     choose: () => {
       closeFan(false);
-      writeLauncherHidden(true);
-      toastInfo(S.dock.launcherHiddenToast);
+      entry.choose();
     },
-  });
+  }));
 
   // What the ball shows, in the one place the states cannot contradict each other: an entry being
   // pointed at wins, then the ball's own hover — which names what the NEXT CLICK does, not what
@@ -439,6 +435,14 @@ function FloatingLauncher({
   // Where each entry sits on the arc, for the geometry the fan opened with. The count is
   // the one being rendered, so a terminal appearing or leaving mid-fan re-spreads the arc.
   const slots = fan === null ? [] : fanLayout(fan.top, fan.bodyHeight, entries.length);
+  const listWidth = fan ? fan.bodyWidth - EDGE_INSET - LAUNCHER_SIZE - 16 : 0;
+  const needsList = slots.some(({ x, y }, i) => {
+    const prior = slots[i - 1];
+    return (
+      -x + FAN_ENTRY_SIZE / 2 > listWidth + LAUNCHER_SIZE / 2 ||
+      (prior && Math.hypot(x - prior.x, y - prior.y) < FAN_ENTRY_SIZE)
+    );
+  });
 
   return (
     <div
@@ -450,7 +454,31 @@ function FloatingLauncher({
       className="absolute top-0 z-window-overlay"
       style={{ right: EDGE_INSET, width: LAUNCHER_SIZE, height: LAUNCHER_SIZE }}
     >
-      {fan !== null && (
+      {fan !== null && needsList && (
+        <div
+          ref={fanRef}
+          role="group"
+          aria-label={S.dock.launcherPanels}
+          data-testid="dock-launcher-fan"
+          className={`${menuPanelClass} absolute right-full mr-2 overscroll-contain`}
+          style={{
+            top: 4 - fan.top,
+            width: Math.min(220, listWidth),
+            maxHeight: fan.bodyHeight - 8,
+          }}
+        >
+          {entries.map((entry) => (
+            <MenuItem
+              key={entry.key}
+              label={entry.label}
+              glyph={entry.glyphAt(ICON_SIZE.launcherEntry)}
+              data-testid={entry.testId}
+              onSelect={entry.choose}
+            />
+          ))}
+        </div>
+      )}
+      {fan !== null && !needsList && (
         <LauncherFan
           fanRef={fanRef}
           label={S.dock.launcherPanels}

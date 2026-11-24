@@ -52,6 +52,7 @@ import type {
   SwitchModelOpts,
 } from "@prismshadow/penguin-library-session";
 import type {
+  Access,
   ServerEvent,
   ProjectConfigStore,
   ProjectEvents,
@@ -83,6 +84,7 @@ import type {
   ApproveFn,
   BackgroundCommandInfo,
   BackgroundSubagentInfo,
+  HostedSubagentAccess,
   CompactAvailability,
   ControlEnvContext,
   AgentAssembly,
@@ -115,6 +117,7 @@ import { AgentStateStore } from "./agent-state.js";
 import type { LiveRun, LiveTail } from "./live-tail.js";
 import { unrunSource } from "./session-sources.js";
 import { StreamErrorWatcher } from "./stream-error-watcher.js";
+import { decodeCursor } from "../services/message-window.js";
 import type { TitleNotifier } from "./title-generator.js";
 import { Component, Interface, Module, Provide, Use } from "@prismshadow/penguin-core/kernel";
 import type { SessionService as SessionServiceImpl } from "../services/session-service.js";
@@ -131,7 +134,13 @@ import { loopbackHostRoles } from "../services/preview-token.js";
 import { agentNoProxy } from "../net/proxy.js";
 import type { SandboxService } from "../sandbox/service.js";
 import type { AuthState, Channels, Clock, Config, Log } from "../hmr/capabilities.js";
-import type { TraceIndex, TraceIndexStore } from "@prismshadow/penguin-library-trace";
+import type {
+  MessageCursor,
+  MessagesPageResult,
+  TraceIndex,
+  TraceIndexStore,
+  Traces,
+} from "@prismshadow/penguin-library-trace";
 import type { Settings } from "@prismshadow/penguin-library-setting";
 import type { MessagingBindings } from "@prismshadow/penguin-library-messaging";
 import type { OrgCache } from "@prismshadow/penguin-library-organization";
@@ -187,10 +196,19 @@ function switchRefusal(err: unknown, ref: ModelRefDto): HttpError {
   return new HttpError(409, err.reason, message);
 }
 
-/** A stream whose head was already pulled, whole again: `head`, then the rest of `rest`. */
-async function* resumeFrom<T>(head: T, rest: AsyncGenerator<T, unknown>): AsyncGenerator<T> {
+/** Finish the accepted switch's stream and retain its outcome before the driver announces idle. */
+async function* resumeSwitch(
+  head: AmspRecord,
+  rest: AsyncGenerator<AmspRecord, StopReason>,
+  failed: () => void,
+): AsyncGenerator<AmspRecord> {
   yield head;
-  yield* rest;
+  try {
+    if ((yield* rest) === "fatal") failed();
+  } catch (error) {
+    failed();
+    throw error;
+  }
 }
 
 // The runtime-state shapes moved to @prismshadow/penguin-library-session (the AgentState
@@ -302,6 +320,13 @@ export function createCoreSessionLoader(
           throw toUnrecoverableError(err);
         }
       }
+      if (sources?.get(row.sessionId) === "subagent") {
+        throw new HttpError(
+          409,
+          "session_unrecoverable",
+          "The subagent's original Trace is missing.",
+        );
+      }
       // No Trace (created but never run, and the runtime object is gone since): self-heal
       // rebuild under the row's own id — a new one would leave behind everything keyed by the
       // old (a messaging binding whose replies would never go out, a terminal, the client's
@@ -375,6 +400,10 @@ export interface UsageRecorderLike {
 }
 
 export interface SessionManagerDeps {
+  traces?: Pick<Traces, "ownedSubagents"> & Partial<Pick<Traces, "readMessagesPage">>;
+  access?: Pick<Access, "canAccess">;
+  /** Read a child origin from its actual registered Trace when this process has not seen it. */
+  recordedChild?: (row: SessionRow) => Promise<boolean>;
   /** The in-memory state this manager works on (see agent-state.ts). Optional: a manager built without one — unit tests — gets an empty state of its own. */
   state?: AgentStateStore;
   sessions: SessionIndex;
@@ -436,6 +465,13 @@ export function isHumanInput(input: readonly AmspRecord[]): boolean {
   });
 }
 
+function hasBackgroundWork(runtime: RuntimeSession): boolean {
+  return !!(
+    runtime.hasRunningBackgroundSubagents?.() ||
+    runtime.listBackgroundCommands?.().some((command) => command.running)
+  );
+}
+
 /** Active-table idle eviction: same convention as the SSE channel (an idle entry with no activity for 30 minutes releases its memory). */
 const ENTRY_IDLE_MS = 30 * 60 * 1000;
 const ENTRY_SWEEP_INTERVAL_MS = 60 * 1000;
@@ -473,9 +509,13 @@ function backgroundTaskCounts(session: RuntimeSession): SessionBackgroundTasks {
 
 /** A loaded Session doing something: a Task, a compaction, queued input, or background work. */
 function entryInUse(entry: RuntimeEntry): boolean {
-  if (entry.status !== "idle" || entry.followUps.length > 0) return true;
+  if (entry.status !== "idle" || entry.queuedModel || entry.followUps.length > 0) return true;
   const background = backgroundTaskCounts(entry.session);
   return background.processes > 0 || background.subagents > 0;
+}
+
+function matchesModel(a: ModelRefDto, b: ModelRefDto): boolean {
+  return a.provider === b.provider && a.modelId === b.modelId;
 }
 
 /** The `task_state` display info of one queued follow-up (see PendingFollowUpInfo). */
@@ -617,6 +657,11 @@ export class SessionManager {
   private readonly keptLoaded = new Set<string>();
   /** Per-Agent config generation (key = agentKey), bumped by invalidateAgentRuntimes when a Project's credentials change. */
   private readonly agentGenerations: Map<string, number>;
+  /** Ephemeral feedback dies with the Session's event channel, including for a stranded runtime. */
+  private readonly modelSwitchFailures = new WeakMap<
+    ReturnType<ChannelHub["get"]>,
+    ModelRefDto & { id: string }
+  >();
   /** Each Project's model config as last seen (see noticeModelConfigEdit). */
   private readonly modelConfigSeen = new Map<string, { table: unknown; models: string }>();
   /** Open streaming fragments and the current run's records (fed by drive, served to GET /messages; see live-tail.ts). */
@@ -661,6 +706,29 @@ export class SessionManager {
     return this.entries.get(sessionId)?.approvals.list() ?? [];
   }
 
+  pendingModel(sessionId: string): ModelRefDto | undefined {
+    const entry = this.entries.get(sessionId);
+    return entry?.queuedModel?.target ?? entry?.switchingModel;
+  }
+
+  modelSwitchFailure(sessionId: string): (ModelRefDto & { id: string }) | undefined {
+    const channel = this.deps.channels.peek(sessionId);
+    return channel && this.modelSwitchFailures.get(channel);
+  }
+
+  private clearModelSwitchFailure(sessionId: string): void {
+    const channel = this.deps.channels.peek(sessionId);
+    if (channel) this.modelSwitchFailures.delete(channel);
+  }
+
+  private recordModelSwitchFailure(entry: RuntimeEntry, target: ModelRefDto): void {
+    if (entry.queuedModel) return; // A newer accepted choice already superseded this switch.
+    this.modelSwitchFailures.set(this.deps.channels.get(entry.sessionId), {
+      ...target,
+      id: randomUUID(),
+    });
+  }
+
   /** Number of queued follow-up tasks (`queueIfBusy`) awaiting auto-start. */
   pendingFollowUpCount(sessionId: string): number {
     return this.entries.get(sessionId)?.followUps.length ?? 0;
@@ -695,7 +763,31 @@ export class SessionManager {
    * running marks from this instead of parsing tool-output text.
    */
   subagentsOf(sessionId: string): BackgroundSubagentInfo[] {
-    return this.entries.get(sessionId)?.session.listBackgroundSubagents?.() ?? [];
+    const entry = this.entries.get(sessionId);
+    if (!entry) return [];
+    const children = entry.session.listBackgroundSubagents?.() ?? [];
+    for (const old of entry.retired?.keys() ?? []) {
+      for (const child of old.listBackgroundSubagents?.() ?? []) {
+        if (child.running && !children.some((item) => item.sessionId === child.sessionId)) {
+          children.push(child);
+        }
+      }
+    }
+    return children;
+  }
+
+  private childOwner(entry: RuntimeEntry, childId: string): RuntimeSession | undefined {
+    for (const old of entry.retired?.keys() ?? []) {
+      if (
+        old
+          .listBackgroundSubagents?.()
+          .some((child) => child.sessionId === childId && child.running)
+      )
+        return old;
+    }
+    if (entry.session.listBackgroundSubagents?.().some((child) => child.sessionId === childId))
+      return entry.session;
+    return undefined;
   }
 
   /**
@@ -716,11 +808,27 @@ export class SessionManager {
     // runtimes, and the one dropped from the table would escape the Session's deletion.
     const entry = await this.withLock(sessionId, () => this.ensureEntry(sessionId));
     entry.lastActivityMs = Date.now();
-    const childRow = this.deps.sessions.findById(childSessionId);
-    const resume =
-      childRow && childRow.projectId === entry.projectId
-        ? { agentId: childRow.agentId }
-        : undefined;
+    const parent = this.deps.sessions.findById(sessionId);
+    let resume: { agentId: string; subagentId?: string } | undefined;
+    const managed = this.childOwner(entry, childSessionId);
+    if (managed && this.statusOf(childSessionId) === "idle")
+      return (await managed.sendToBackgroundSubagent?.(childSessionId, messages)) ?? "gone";
+    if (parent && this.entries.has(childSessionId)) {
+      const owned = await this.deps.traces?.ownedSubagents(parent);
+      if (owned?.some((child) => child.sessionId === childSessionId)) {
+        const delivered = await this.startTask(childSessionId, messages, { steerIfBusy: true });
+        return delivered.steered ? "steered" : "started";
+      }
+    }
+    if (
+      parent &&
+      !entry.session.listBackgroundSubagents?.().some((child) => child.sessionId === childSessionId)
+    ) {
+      const owned = await this.deps.traces?.ownedSubagents(parent);
+      const child = owned?.find((row) => row.sessionId === childSessionId);
+      if (child?.agentId)
+        resume = { agentId: child.agentId, ...(child.alias ? { subagentId: child.alias } : {}) };
+    }
     return (
       (await entry.session.sendToBackgroundSubagent?.(childSessionId, messages, {
         ...(resume ? { resume } : {}),
@@ -748,12 +856,24 @@ export class SessionManager {
     }
   }
 
-  /** Host abort of one child session's current run (core `Session.abortBackgroundSubagentRun`); false when the parent runtime is not loaded, the child is unknown, or it is idle. */
-  abortSubagentRun(sessionId: string, childSessionId: string): boolean {
+  /** Only a verified direct child can be stopped from its parent's panel. */
+  async abortSubagentRun(sessionId: string, childSessionId: string): Promise<boolean> {
     const entry = this.entries.get(sessionId);
-    if (!entry) return false;
-    entry.lastActivityMs = Date.now();
-    return entry.session.abortBackgroundSubagentRun?.(childSessionId) ?? false;
+    if (
+      entry &&
+      this.childOwner(entry, childSessionId)?.abortBackgroundSubagentRun?.(childSessionId)
+    )
+      return true;
+    if (this.statusOf(childSessionId) === "idle") return false;
+    const parent = this.deps.sessions.findById(sessionId);
+    if (
+      !parent ||
+      !(await this.deps.traces?.ownedSubagents(parent))?.some(
+        (child) => child.sessionId === childSessionId,
+      )
+    )
+      return false;
+    return this.abortTask(childSessionId);
   }
 
   /** Queued follow-up tasks awaiting auto-start, as their display/recall info (id + content summary). */
@@ -889,6 +1009,7 @@ export class SessionManager {
    *   channel so every Session list shows which rows still own background work.
    */
   private registerNoticeListener(sessionId: string, session: RuntimeSession): void {
+    session.setSubagentResolver?.((address) => this.resolveSubagent(sessionId, address));
     session.onBackgroundNotice?.(
       () => void this.state.current?.startBackgroundNoticeTask(sessionId),
     );
@@ -905,6 +1026,174 @@ export class SessionManager {
     // hit routed there arrives with its policy reason and still reaches a person.
     const entry = this.entries.get(sessionId);
     if (entry) session.setSubagentApprovalFallback?.(this.entryApprove(entry));
+  }
+
+  private async resolveSubagent(callerId: string, address: string) {
+    const caller = this.deps.sessions.findById(callerId);
+    if (!caller) throw new Error("The calling Session is no longer available.");
+    const driver = this.entries.get(callerId)?.runDriver;
+    const allowed = () => Boolean(driver && this.deps.access?.canAccess(driver, caller.projectId));
+    if (driver && this.deps.access && !allowed()) throw new Error("Session access is unavailable.");
+    const suffix = address.replace(/^subagent-/, "");
+    // A non-user drive has no Project-wide authority. It can continue its own verified children.
+    if (!allowed() || address.startsWith("subagent-")) {
+      const own = (await this.deps.traces?.ownedSubagents(caller)) ?? [];
+      const matching = own.filter((child) =>
+        address.startsWith("subagent-")
+          ? child.alias === address
+          : child.sessionId === suffix || (suffix.length >= 8 && child.sessionId.endsWith(suffix)),
+      );
+      if (matching.length > 1)
+        throw new Error("Ambiguous Session suffix. Supply more characters or the full Session ID.");
+      const child = matching[0];
+      return child
+        ? {
+            sessionId: child.sessionId,
+            agentId: child.agentId,
+            alias: child.alias ?? child.sessionId,
+          }
+        : null;
+    }
+    const direct = this.deps.sessions.findById(suffix);
+    const rows = direct
+      ? direct.projectId === caller.projectId
+        ? [direct]
+        : []
+      : suffix.length >= 8
+        ? this.deps.sessions.findBySuffix(caller.projectId, suffix)
+        : [];
+    const targets: SessionRow[] = [];
+    for (const row of rows) {
+      const known = this.deps.sources.get(row.sessionId);
+      if (known === "subagent" || (known === undefined && (await this.deps.recordedChild?.(row)))) {
+        this.deps.sources.set(row.sessionId, "subagent");
+        targets.push(row);
+      }
+    }
+    if (targets.length > 1)
+      throw new Error("Ambiguous Session suffix. Supply more characters or the full Session ID.");
+    const target = targets[0];
+    if (!target)
+      throw new Error(
+        `unknown subagent_id ${address} (no accessible subagent Session has this ID or suffix)`,
+      );
+    const callerEntry = this.entries.get(callerId);
+    const local = callerEntry && this.childOwner(callerEntry, target.sessionId);
+    const own =
+      !local &&
+      (await this.deps.traces?.ownedSubagents(caller))?.some(
+        (child) => child.sessionId === target.sessionId,
+      );
+    const result = {
+      sessionId: target.sessionId,
+      agentId: target.agentId,
+      alias: target.sessionId.slice(-8),
+    };
+    if (
+      (!local || local === callerEntry?.session) &&
+      (local || own) &&
+      !this.entries.has(target.sessionId)
+    )
+      return result;
+    if (!allowed() || target.sessionId === callerId)
+      throw new Error("No accessible subagent Session matches this address.");
+    const hosted: HostedSubagentAccess = {
+      access: async (options) => {
+        if (!allowed() || !this.deps.sessions.findById(target.sessionId))
+          throw new Error("The subagent Session is unavailable.");
+        return this.accessHostedSubagent(target, options, driver!);
+      },
+    };
+    return { ...result, hosted };
+  }
+
+  /** Operate through the current owner. A cold child runs under its own indexed Agent and Trace. */
+  private async accessHostedSubagent(
+    target: SessionRow,
+    options: Parameters<HostedSubagentAccess["access"]>[0],
+    driver: string,
+  ) {
+    const id = target.sessionId;
+    this.assertSessionNotDeleting(id);
+    let ownerId: string | undefined;
+    let managed: RuntimeSession | undefined;
+    for (const entry of this.entries.values()) {
+      if (entry.projectId !== target.projectId) continue;
+      managed = this.childOwner(entry, id);
+      if (managed) {
+        ownerId = entry.sessionId;
+        break;
+      }
+    }
+    const running = () =>
+      this.statusOf(id) !== "idle" ||
+      managed
+        ?.listBackgroundSubagents?.()
+        .some((child) => child.sessionId === id && child.running) === true;
+    const channel = this.deps.channels.get(this.statusOf(id) !== "idle" ? id : (ownerId ?? id));
+    const wait = (timeout: number) =>
+      new Promise<void>((resolve) => {
+        const done = () => {
+          if (!running() || options.signal?.aborted) finish();
+        };
+        const unsubscribe = channel.subscribe(done);
+        const timer = setTimeout(finish, timeout);
+        function finish() {
+          clearTimeout(timer);
+          unsubscribe();
+          options.signal?.removeEventListener("abort", finish);
+          resolve();
+        }
+        options.signal?.addEventListener("abort", finish, { once: true });
+        done();
+      });
+    let action: string | undefined;
+    if (options.abort) {
+      const stopped = this.abortTask(id) || managed?.abortBackgroundSubagentRun?.(id);
+      action = stopped
+        ? "[subagent current run aborted]"
+        : "[subagent was already idle; nothing to abort]";
+      if (stopped && options.prompt.trim()) await wait(options.yieldMs);
+    }
+    if (options.prompt.trim() && !options.signal?.aborted) {
+      if (options.abort && running())
+        throw new Error("The original run is still stopping. Send the follow-up after it settles.");
+      const input = [userText(options.prompt, "parent_agent")];
+      if (managed && this.statusOf(id) === "idle") {
+        const sent = await managed.sendToBackgroundSubagent?.(id, input);
+        if (sent !== "started" && sent !== "steered")
+          throw new Error("The subagent cannot accept input right now.");
+      } else await this.startTask(id, input, { steerIfBusy: true, driver });
+    }
+    if (running() && !options.signal?.aborted) await wait(options.yieldMs);
+    let cursor: MessageCursor | null = null;
+    let text: string | undefined;
+    do {
+      if (options.signal?.aborted) break;
+      if (
+        !this.deps.access?.canAccess(driver, target.projectId) ||
+        !this.deps.sessions.findById(id)
+      )
+        throw new Error("The subagent Session is unavailable.");
+      const page: MessagesPageResult | undefined = await this.deps.traces?.readMessagesPage?.(
+        target.projectId,
+        target.agentId,
+        id,
+        cursor ? { kind: "before", cursor, limit: 4 } : { kind: "tail", limit: 1 },
+      );
+      const answer = page?.messages.findLast(
+        (record) =>
+          record.type === "model_msg" &&
+          !record.origin?.length &&
+          "type" in record.payload &&
+          record.payload.type === "text" &&
+          record.payload.role === "assistant",
+      );
+      if (answer && "type" in answer.payload && answer.payload.type === "text")
+        text = answer.payload.text;
+      cursor = page?.before ? decodeCursor(page.before) : null;
+    } while (text === undefined && cursor);
+    return { running: running(), ...(action ? { action } : {}), ...(text ? { text } : {}) };
   }
 
   /**
@@ -1128,7 +1417,10 @@ export class SessionManager {
         });
         return { sessionId: entry.sessionId, queued: true };
       }
-      if (entry.status !== "idle" && (opts?.queueIfBusy || opts?.steerIfBusy)) {
+      if (
+        (entry.status !== "idle" || entry.queuedModel) &&
+        (opts?.queueIfBusy || opts?.steerIfBusy)
+      ) {
         this.assertQueueRoom(entry);
         entry.followUps.push({
           id: randomUUID(),
@@ -1433,9 +1725,35 @@ export class SessionManager {
         const row = this.deps.sessions.findById(sessionId);
         if (row && this.deletingAgents.has(agentKey(row.projectId, row.agentId))) return;
         const entry = this.entries.get(sessionId);
-        if (!entry || entry.status !== "idle" || entry.followUps.length === 0) return;
-        const next = entry.followUps.shift()!;
-        this.launchTask(entry, next.input, next.driver ?? null);
+        if (!entry || entry.status !== "idle") return;
+        const waiting = entry.queuedModel;
+        const first = entry.followUps[0];
+        if (waiting && !first?.interrupt && (!first || !waiting.after.has(first.id))) {
+          delete entry.queuedModel;
+          try {
+            const result = await this.switchUnderLock(entry, waiting.target);
+            if (!result.switched) return; // The handoff will resume this same drain.
+          } catch (err) {
+            this.recordModelSwitchFailure(entry, waiting.target);
+            this.deps.errors?.record({
+              source: "session",
+              code: "session_switch_failed",
+              err,
+              ctx: {
+                projectId: entry.projectId,
+                agentId: entry.agentId,
+                sessionId,
+              },
+            });
+            this.log(
+              `[session] Deferred model switch failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+          this.publishState(entry, "idle");
+        }
+        const next = entry.followUps.shift();
+        if (next) this.launchTask(entry, next.input, next.driver ?? null);
+        else void this.state.current?.startBackgroundNoticeTask(sessionId);
       });
     } catch (err) {
       this.log(`[followup] auto-start failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -1511,13 +1829,50 @@ export class SessionManager {
   async startSwitch(
     sessionId: string,
     ref: ModelRefDto,
+    whenIdle = false,
   ): Promise<{ sessionId: string; switched: boolean }> {
     return this.withLock(sessionId, async () => {
       this.assertOpen();
       this.assertAgentNotDeleting(sessionId);
       this.assertSessionNotDeleting(sessionId);
-      const held = this.entries.get(sessionId) ?? this.deps.sessions.findById(sessionId);
-      if (held && held.provider === ref.provider && held.modelId === ref.modelId) {
+      const active = this.entries.get(sessionId);
+      if (whenIdle && active && (active.status !== "idle" || active.queuedModel)) {
+        const nextModel = active.switchingModel ?? active;
+        if (matchesModel(nextModel, ref)) {
+          // An issued handoff runs to completion. Cancel only the choice waiting behind it.
+          delete active.queuedModel;
+        } else {
+          if (!active.session.switchModel) {
+            throw new HttpError(
+              409,
+              "model_unavailable",
+              "Switching the model is not available for this Session.",
+            );
+          }
+          try {
+            await active.session.validateSwitchTarget?.(ref);
+          } catch (err) {
+            throw switchRefusal(err, ref);
+          }
+          active.queuedModel = {
+            target: ref,
+            after: active.queuedModel?.after ?? new Set(active.followUps.map((item) => item.id)),
+          };
+        }
+        this.clearModelSwitchFailure(sessionId);
+        this.publishState(active, active.status);
+        // The active run can finish while the target's credentials are being checked.
+        if (active.status === "idle" && active.queuedModel) {
+          void this.state.current?.startQueuedFollowUp(sessionId);
+        }
+        return { sessionId, switched: !this.pendingModel(sessionId) };
+      }
+      const held = active ?? this.deps.sessions.findById(sessionId);
+      if (held && matchesModel(held, ref)) {
+        if (whenIdle) {
+          this.clearModelSwitchFailure(sessionId);
+          return { sessionId, switched: true };
+        }
         throw new HttpError(
           409,
           "same_model",
@@ -1526,58 +1881,74 @@ export class SessionManager {
       }
       const entry = await this.ensureEntry(sessionId, { switchTo: ref });
       this.assertIdle(entry);
-      const from = { provider: entry.provider, modelId: entry.modelId };
-      if (from.provider === ref.provider && from.modelId === ref.modelId) {
-        // The load rebuilt a Session that left no Trace on the target: switched already.
-        return { sessionId: entry.sessionId, switched: true };
-      }
-      if (!entry.session.switchModel) {
-        throw new HttpError(
-          409,
-          "model_unavailable",
-          "Switching the model is not available for this Session.",
-        );
-      }
-      // A runtime loaded for this switch alone that the switch did not move is dropped once
-      // nothing holds it: the next access loads it the ordinary way.
-      const dropUnmoved = (): void => {
-        if (!entry.stranded || this.entries.get(entry.sessionId) !== entry) return;
-        if (entry.status !== "idle" || entry.running !== null || entry.followUps.length > 0) return;
-        this.entries.delete(entry.sessionId);
-      };
-      const ac = new AbortController();
-      const gen = entry.session.switchModel({
-        ...ref,
-        approve: this.entryApprove(entry),
-        signal: ac.signal,
-      });
-      const head = gen.next();
-      const settled = (): void => {
-        entry.abort = null;
-        entry.running = null;
-      };
-      // One promise for the whole switch — the pull, then the drive behind it — so whoever
-      // waits for this entry's run to end waits for both.
-      entry.abort = ac;
-      entry.running = head.then((first) => {
-        if (first.done) return settled();
-        entry.status = "compacting";
-        this.publishState(entry, "compacting");
-        return this.drive(entry, resumeFrom(first.value, gen)).then(dropUnmoved);
-      }, settled);
-      let first: IteratorResult<AmspRecord, StopReason>;
-      try {
-        first = await head;
-      } catch (err) {
-        settled();
-        dropUnmoved();
-        throw switchRefusal(err, ref);
-      }
-      entry.lastActivityMs = Date.now();
-      if (!first.done) return { sessionId: entry.sessionId, switched: false };
-      this.syncEntryModel(entry);
-      return { sessionId: entry.sessionId, switched: true };
+      return this.switchUnderLock(entry, ref);
     });
+  }
+
+  private async switchUnderLock(
+    entry: RuntimeEntry,
+    ref: ModelRefDto,
+  ): Promise<{ sessionId: string; switched: boolean }> {
+    const from = { provider: entry.provider, modelId: entry.modelId };
+    if (from.provider === ref.provider && from.modelId === ref.modelId) {
+      // The load rebuilt a Session that left no Trace on the target: switched already.
+      this.clearModelSwitchFailure(entry.sessionId);
+      return { sessionId: entry.sessionId, switched: true };
+    }
+    if (!entry.session.switchModel) {
+      throw new HttpError(
+        409,
+        "model_unavailable",
+        "Switching the model is not available for this Session.",
+      );
+    }
+    // A runtime loaded for this switch alone that the switch did not move is dropped once
+    // nothing holds it: the next access loads it the ordinary way.
+    const dropUnmoved = (): void => {
+      if (!entry.stranded || this.entries.get(entry.sessionId) !== entry) return;
+      if (entry.status !== "idle" || entry.running !== null || entry.followUps.length > 0) return;
+      this.entries.delete(entry.sessionId);
+    };
+    const ac = new AbortController();
+    const gen = entry.session.switchModel({
+      ...ref,
+      approve: this.entryApprove(entry),
+      signal: ac.signal,
+    });
+    const head = gen.next();
+    const settled = (): void => {
+      delete entry.switchingModel;
+      entry.abort = null;
+      entry.running = null;
+    };
+    // One promise for the whole switch — the pull, then the drive behind it — so whoever
+    // waits for this entry's run to end waits for both.
+    entry.abort = ac;
+    entry.switchingModel = ref;
+    entry.running = head.then((first) => {
+      this.clearModelSwitchFailure(entry.sessionId);
+      if (first.done) return settled();
+      entry.status = "compacting";
+      this.publishState(entry, "compacting");
+      const stream = resumeSwitch(first.value, gen, () => {
+        if (!ac.signal.aborted && !matchesModel(entry, ref)) {
+          this.recordModelSwitchFailure(entry, ref);
+        }
+      });
+      return this.drive(entry, stream).then(dropUnmoved);
+    }, settled);
+    let first: IteratorResult<AmspRecord, StopReason>;
+    try {
+      first = await head;
+    } catch (err) {
+      settled();
+      dropUnmoved();
+      throw switchRefusal(err, ref);
+    }
+    entry.lastActivityMs = Date.now();
+    if (!first.done) return { sessionId: entry.sessionId, switched: false };
+    this.syncEntryModel(entry);
+    return { sessionId: entry.sessionId, switched: true };
   }
 
   /** Who is told when a Session's model moves (see `onModelChanged`). */
@@ -1957,11 +2328,32 @@ export class SessionManager {
    * once the drive and the children's cancellation writes are done.
    */
   private disposeRemoved(entry: RuntimeEntry): Promise<void> {
-    for (const child of entry.session.listBackgroundSubagents?.() ?? []) {
-      entry.session.abortBackgroundSubagentRun?.(child.sessionId);
+    const runtimes = [entry.session, ...(entry.retired?.keys() ?? [])];
+    const pending: Promise<void>[] = [];
+    for (const runtime of runtimes) {
+      const cleanup = entry.retired?.get(runtime);
+      if (cleanup) {
+        pending.push(cleanup);
+        continue;
+      }
+      if (runtime.disposeSubagents) {
+        pending.push(runtime.disposeSubagents());
+      } else {
+        for (const child of runtime.listBackgroundSubagents?.() ?? []) {
+          runtime.abortBackgroundSubagentRun?.(child.sessionId);
+        }
+      }
+      const dispose = () => runtime.dispose?.();
+      pending.push(
+        runtime === entry.session && entry.running
+          ? entry.running.then(dispose, dispose)
+          : Promise.resolve(dispose()),
+      );
     }
-    const dispose = (): void | Promise<void> => entry.session.dispose?.();
-    return entry.running ? entry.running.then(dispose, dispose) : Promise.resolve(dispose());
+    return Promise.allSettled(pending).then((results) => {
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure) throw failure.reason;
+    });
   }
 
   /**
@@ -2083,8 +2475,23 @@ export class SessionManager {
    */
   sweepIdle(now: number = Date.now(), idleMs: number = ENTRY_IDLE_MS): void {
     for (const [key, entry] of this.entries) {
+      const retired = entry.retired;
+      if (retired?.size) {
+        for (const [runtime, cleanup] of retired) {
+          if (cleanup || hasBackgroundWork(runtime)) continue;
+          // Keep the cleanup reachable by a deletion racing this sweep.
+          retired.set(
+            runtime,
+            Promise.resolve()
+              .then(() => runtime.dispose?.())
+              .catch((error) => this.log(`Session cleanup failed: ${error}`))
+              .finally(() => retired.delete(runtime)),
+          );
+        }
+        continue;
+      }
       if (entry.status !== "idle" || entry.approvals.size !== 0 || entry.running !== null) continue;
-      if (entry.followUps.length > 0) continue; // queued follow-ups must not be evicted with the entry
+      if (entry.queuedModel || entry.followUps.length > 0) continue; // queued follow-ups must not be evicted with the entry
       // A live background process (e.g. a dev server the conversation started) pins the
       // entry: eviction would strand the process — a resumed entry starts with a fresh
       // environment, so the process list and its stop control would go blind while the
@@ -2194,7 +2601,7 @@ export class SessionManager {
     if (entry.status === "running") {
       throw new HttpError(409, "task_in_progress", "This Session already has a Task in progress.");
     }
-    if (entry.status === "compacting") {
+    if (entry.status === "compacting" || entry.queuedModel) {
       throw new HttpError(
         409,
         "compacting",
@@ -2252,11 +2659,12 @@ export class SessionManager {
       if (
         existing.status !== "idle" ||
         existing.running !== null ||
-        existing.approvals.size !== 0
+        existing.approvals.size !== 0 ||
+        existing.queuedModel
       ) {
         return existing;
       }
-      this.entries.delete(sessionId);
+      // Keep the old runtime reachable if loading fails or deletion begins during the load.
       discardedBackgroundTasks = existing.backgroundTasks;
     }
     const notFound = (): HttpError =>
@@ -2298,8 +2706,11 @@ export class SessionManager {
       this.deps.sessions.replaceId(row.sessionId, session.sessionId);
       currentId = session.sessionId;
     }
+    const retired = existing?.retired ?? new Map<RuntimeSession, Promise<void> | null>();
+    if (existing && hasBackgroundWork(existing.session)) retired.set(existing.session, null);
     const entry: RuntimeEntry = {
       sessionId: currentId,
+      ...(retired.size ? { retired } : {}),
       projectId: row.projectId,
       agentId: row.agentId,
       provider: row.provider,
@@ -2332,6 +2743,7 @@ export class SessionManager {
     if (refusal && !onTarget) {
       entry.stranded = { status: refusal.status, code: refusal.code, message: refusal.message };
     }
+    if (currentId !== sessionId) this.entries.delete(sessionId);
     this.entries.set(currentId, entry);
     this.registerNoticeListener(currentId, session);
     if (discardedBackgroundTasks !== undefined) this.publishBackgroundTasks(currentId);
@@ -2362,7 +2774,7 @@ export class SessionManager {
         }
         // Busy or queued-behind: not a loss — the running/next run's engine drains the
         // same notice queue at its own input-assembly boundaries.
-        if (entry.status !== "idle" || entry.followUps.length > 0) return;
+        if (entry.status !== "idle" || entry.queuedModel || entry.followUps.length > 0) return;
         const input = entry.session.takeBackgroundNotices?.() ?? [];
         if (input.length === 0) return;
         this.launchTask(entry, input);
@@ -2620,6 +3032,7 @@ export class SessionManager {
       entry.abort = null;
       entry.running = null;
       entry.runDriver = null;
+      delete entry.switchingModel;
       // The run is over, so core has discarded any undelivered steering (see ContextEngine's
       // steeringQueue). What is still in the mirror was therefore never delivered — entries
       // are shifted out as their `[user_steering]` message appears on the stream, and this
@@ -2642,7 +3055,8 @@ export class SessionManager {
       // Queued follow-ups: whenever a run finishes (Task or compaction, abort included),
       // the next queued input auto-starts as an ordinary task. Fire-and-forget — it
       // revalidates under the session lock.
-      if (entry.followUps.length > 0) void this.state.current?.startQueuedFollowUp(entry.sessionId);
+      if (entry.queuedModel || entry.followUps.length > 0)
+        void this.state.current?.startQueuedFollowUp(entry.sessionId);
       // Background completion notices that raced this run's exit (arrived after its last
       // input-assembly boundary): start their delivery task now. No-op when a follow-up
       // just launched — that run's engine drains the same queue.
@@ -2752,8 +3166,10 @@ export class SessionManager {
     // mirror, and the live subagent children, so subscribers can render all three hints
     // without a dedicated event type.
     const subagents = entry.session.listBackgroundSubagents?.() ?? [];
+    const meta = entry.session.metaMessage;
     this.publishEvent(entry, {
       type: "task_state",
+      ...(meta && isSessionMeta(meta) ? { contextWindow: meta.payload.model_context_window } : {}),
       state,
       queued: entry.followUps.length,
       ...(entry.pendingSteering.length > 0
@@ -2983,7 +3399,9 @@ export class SessionsModule {
   @Use() private readonly modelScopeAuth!: ModelScopeAuth;
   @Use() private readonly projectConfig!: ProjectConfigStore;
   @Use() private readonly traceIndex!: TraceIndex;
+  @Use() private readonly traces!: Traces;
   @Use() private readonly traceStore!: TraceIndexStore;
+  @Use() private readonly access!: Access;
   @Use(SandboxModule) private readonly sandbox!: Sandbox;
   /** The Sandbox card's presets live in the sandbox's settings group. */
   @Use() private readonly pluginConfig!: PluginConfig;
@@ -3097,6 +3515,18 @@ export class SessionsModule {
     const manager = new SessionManager({
       state: this.state as AgentStateStore,
       sessions: sessionsRepo,
+      traces: this.traces,
+      access: this.access,
+      recordedChild: async (row) => {
+        await this.traceIndex.reconcileAgent(row.projectId, row.agentId);
+        const trace = this.traceStore.getSession(row.sessionId);
+        return (
+          trace?.projectId === row.projectId &&
+          trace.agentId === row.agentId &&
+          trace.metaRead &&
+          trace.source === "subagent"
+        );
+      },
       channels,
       root: config.root,
       loader: this.sessionLoaders.create(config.root, sources, {

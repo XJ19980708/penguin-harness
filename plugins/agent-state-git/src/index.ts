@@ -1,7 +1,7 @@
 /**
  * @penguinharness/agent-state-git — native Git for the Agent State repository.
  *
- * A PLUGIN PACKAGE, not part of the platform: an administrator installs it on the Plugins page,
+ * The product ships this plugin for new Projects. Administrators manage it on the Plugins page,
  * and the harness resolves it from the installation (see the server's plugin/loader.ts). It
  * compiles against `@prismshadow/penguin-core/plugin` alone and contributes one engine to the
  * server's `AgentStateHistoryModule.engines` slot.
@@ -10,8 +10,7 @@
  * anything, the history walk — and hands an engine only the two steps that grow with a
  * workbench: writing a commit, and reading a version's files back. This one does them with
  * GitHub Desktop's build of Git as dugite pins it (./binary.ts), in one process each
- * (./engine.ts). Until that Git is in place (it is fetched the first time the plugin runs on a
- * host), and wherever it cannot run, the built-in engine records versions; the two write the same
+ * (./engine.ts). On hosts where the packaged Git cannot run, the built-in engine records versions; the two write the same
  * commits, so the repository never notices which one wrote.
  */
 import { Bind, Component } from "@prismshadow/penguin-core/plugin";
@@ -34,7 +33,8 @@ export { keptFiles, locateGit, pinFor } from "./binary.js";
         shortDescription: "Record workbench versions with native Git.",
         shortDescriptionZh: "以原生 Git 记录 Workbench 版本。",
         icon: "icon.svg",
-        preinstall: false,
+        preinstall: true,
+        preinstallExistingProjects: false,
       },
     ],
     // The engine; its id also names its directory under the data root's `cache/`.

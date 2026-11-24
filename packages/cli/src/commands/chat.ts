@@ -39,7 +39,7 @@
  * -> deny; running -> abort the current turn; empty buffer -> y/N exit confirmation.
  * Docs: /docs/cli § "penguin chat".
  */
-import { clearLine, createInterface, cursorTo, type Interface } from "node:readline";
+import { clearLine, createInterface, cursorTo, type Interface, type Key } from "node:readline";
 import type { Command } from "commander";
 import type {
   ApprovalDecision,
@@ -65,6 +65,7 @@ import {
 } from "@prismshadow/penguin-server/cli";
 import type { TaskCreateResponse } from "@prismshadow/penguin-server/api";
 import { StreamRenderer, dim, renderHistory } from "../render.js";
+import { composerModeCommand } from "../composer-mode-command.js";
 import { parseGoalCommand } from "../goal-command.js";
 import { parseThinkingCommand, resolveThinkingLevel } from "../thinking-command.js";
 import {
@@ -270,7 +271,11 @@ export function registerChatCommand(chat: Command, t: Messages): void {
 
       // The chat follows runs it did not start, whose input nobody typed here: echo it.
       const newRenderer = (): StreamRenderer =>
-        new StreamRenderer(out, t, { collapseToolOutput: !verbose, echoInput: true });
+        new StreamRenderer(out, t, {
+          collapseToolOutput: !verbose,
+          echoInput: true,
+          hideInput: () => hideSteeringPrompt(),
+        });
       let renderer = newRenderer();
 
       /**
@@ -278,6 +283,7 @@ export function registerChatCommand(chat: Command, t: Messages): void {
        * every run is shown, whoever started it. Joined when there is a Session — at once on
        * --resume, at the first message otherwise — and replaced when the chat moves to another.
        */
+      const composerModes = new Set<string>();
       let view: SessionView | null = null;
       const viewOptions = (sessionId: string): SessionViewOptions => ({
         client,
@@ -349,11 +355,56 @@ export function registerChatCommand(chat: Command, t: Messages): void {
           state === "running" && (rli.line.length > 0 || composer.hasPending()),
         );
       };
+      let state: ChatState = "idle";
+      let steeringVisible = false;
+      const showSteeringPrompt = (): void => {
+        if (
+          steeringVisible ||
+          state !== "running" ||
+          !view?.acceptsSteering ||
+          !isTTY ||
+          !out.isTTY
+        )
+          return;
+        renderer.setInputHold(true);
+        steeringVisible = true;
+        rl.setPrompt(t.steerPrompt());
+        rl.prompt(true);
+      };
+      // Let readline erase its own wrapped rows. The draft and its cursor survive a
+      // run ending or an approval temporarily taking the terminal.
+      const hideSteeringPrompt = (): (() => void) | undefined => {
+        if (!steeringVisible) return;
+        steeringVisible = false;
+        const { line, cursor } = rli;
+        rli.line = "";
+        rli.cursor = 0;
+        rl.setPrompt("");
+        rl.prompt(true);
+        rli.line = line;
+        rli.cursor = cursor;
+        return showSteeringPrompt;
+      };
       if (isTTY) {
-        inputStream.on("data", () => setImmediate(syncInputHold));
+        // Readline echoes a printable key immediately, including keys followed by Enter
+        // in the same stdin chunk. Establish the prompt before its keypress listener.
+        inputStream.prependListener("keypress", (text: string | undefined, key: Key) => {
+          if (
+            (text && !key.ctrl && !key.meta && text >= " ") ||
+            key.name === "up" ||
+            key.name === "down" ||
+            key.name === "tab" ||
+            (key.ctrl && (key.name === "p" || key.name === "n" || key.name === "y"))
+          ) {
+            showSteeringPrompt();
+          }
+        });
+        inputStream.on("keypress", () => {
+          if (rli.line.length === 0 && !composer.hasPending()) hideSteeringPrompt();
+          syncInputHold();
+        });
       }
 
-      let state: ChatState = "idle";
       let closed = false;
       // The marks are output: a TTY stdin is not enough when stdout is redirected to a file or
       // a pipe, or the terminal is a dumb one.
@@ -425,7 +476,9 @@ export function registerChatCommand(chat: Command, t: Messages): void {
           if (state === "running") {
             // Through the renderer, which finishes an open streamed line first; the hold then
             // keeps further output off the pasted text until it is sent.
-            renderer.printLine(normalized);
+            showSteeringPrompt();
+            if (steeringVisible) out.write(`${normalized}\n`);
+            else renderer.printLine(normalized);
             syncInputHold();
           } else {
             out.write(`${normalized}\n`);
@@ -441,20 +494,27 @@ export function registerChatCommand(chat: Command, t: Messages): void {
        * in the queue for the compaction to end. The run it starts or waits behind is followed by
        * the view, so nothing here waits for it.
        */
-      const postMessage = async (text: string): Promise<TaskCreateResponse> => {
+      const postMessage = async (
+        text: string,
+        promptHooks: string[] = [],
+      ): Promise<TaskCreateResponse> => {
         // Its echo, should it start a run, is on the screen already: the typed line.
         renderer.expectInput(text);
         try {
           const response = await client.request<TaskCreateResponse>(
             "POST",
             `/api/sessions/${live().sessionId}/tasks`,
-            { input: [{ type: "text", text }], steerIfBusy: true },
+            {
+              input: [{ type: "text", text }],
+              steerIfBusy: true,
+              ...(promptHooks.length ? { promptHooks } : {}),
+            },
           );
           if (response.steered === true) {
             renderer.expectInput(null);
-            renderer.printLine(dim(t.steerQueued(text)));
+            renderer.printSubmissionResult(dim(t.steerQueued(text)));
           } else if (response.queued === true) {
-            renderer.printLine(dim(t.messageQueued(text)));
+            renderer.printSubmissionResult(dim(t.messageQueued(text)));
           }
           return response;
         } catch (err) {
@@ -480,7 +540,7 @@ export function registerChatCommand(chat: Command, t: Messages): void {
       // Typed while a run is followed: sent the same way, never awaited by the prompt.
       const steer = (text: string): void => {
         postMessage(text).catch((err: unknown) => {
-          for (const line of errorLines(err)) renderer.printLine(line);
+          for (const line of errorLines(err)) renderer.printSubmissionResult(line);
         });
       };
 
@@ -500,6 +560,7 @@ export function registerChatCommand(chat: Command, t: Messages): void {
             out.write("\n");
           }
         }
+        if (rli.line.length > 0 || composer.hasPending()) showSteeringPrompt();
         syncInputHold();
         const resolve = pendingLine;
         pendingLine = null;
@@ -542,10 +603,15 @@ export function registerChatCommand(chat: Command, t: Messages): void {
         // running: a non-empty message becomes a steering message for the running Task, a
         // paste waiting in the composer included (this Enter sends it whole).
         if (state === "running") {
+          // Readline has committed this line and moved the cursor to the next row.
+          steeringVisible = false;
           const { message } = composer.pushTypedLine(line);
           if (message === undefined) {
-            rl.setPrompt(CONT_PROMPT);
-            rl.prompt();
+            if (isTTY && out.isTTY && view?.acceptsSteering) showSteeringPrompt();
+            else {
+              rl.setPrompt(CONT_PROMPT);
+              rl.prompt();
+            }
             return;
           }
           const text = message.trim();
@@ -632,12 +698,10 @@ export function registerChatCommand(chat: Command, t: Messages): void {
             return;
           }
           composer.reset();
-          rli.line = "";
-          rli.cursor = 0;
           out.write("\n");
           mark("A");
           rl.setPrompt(MAIN_PROMPT);
-          rl.prompt();
+          rl.prompt(true);
           mark("B");
           if (kept !== null && isTTY) {
             const message = kept;
@@ -650,13 +714,19 @@ export function registerChatCommand(chat: Command, t: Messages): void {
       // already rendered above via streaming, so it is not re-rendered here.
       const interactivePrompt = (_tc: AmspRecord<ToolCallPayload>): Promise<ApprovalDecision> =>
         new Promise((resolve) => {
+          const { line, cursor } = rli;
+          rli.line = "";
+          rli.cursor = 0;
           state = "approving";
           pendingApproval = (decision) => {
             state = "running";
+            rli.line = line;
+            rli.cursor = cursor;
             // A paste still waiting for Enter holds output again before the screen unlocks
             // and drains what queued during the question.
             syncInputHold();
             resolve(decision);
+            if (line.length > 0 || composer.hasPending()) queueMicrotask(showSteeringPrompt);
           };
           rl.setPrompt(t.approvePrompt());
           rl.prompt();
@@ -938,6 +1008,7 @@ export function registerChatCommand(chat: Command, t: Messages): void {
             // /thinking or the calling session's context). Nothing is created now. The old
             // Session stays on the server (resumable), so its resume command is printed first.
             const previous = live();
+            composerModes.clear();
             const level = previous.thinkingLevel ?? pinAfterCreate ?? undefined;
             if (resumable) out.write(`${dim(t.resumeHint(resumeCommand(previous.sessionId)))}\n`);
             pending = {
@@ -1013,12 +1084,26 @@ export function registerChatCommand(chat: Command, t: Messages): void {
                 }
               }
             } else {
+              const mode = await composerModeCommand(
+                client,
+                session?.projectId ?? projectId,
+                session?.agentId ?? agentId,
+                text,
+              );
+              if (mode) {
+                const enabled = mode.body.length > 0 || !composerModes.has(mode.name);
+                if (enabled) composerModes.add(mode.name);
+                else composerModes.delete(mode.name);
+                out.write(`${t.composerModeState(mode.command, enabled)}\n`);
+                if (!mode.body) continue;
+                text = mode.body;
+              }
               const current = await sessionFor(text);
               if (current === null) {
                 failed = true;
               } else {
                 resumable = true;
-                await runTurn(() => postMessage(text));
+                await runTurn(() => postMessage(text, [...composerModes]));
               }
             }
           } catch (err) {

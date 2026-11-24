@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { MODEL_PROVIDERS, PENGUIN_GO_PROVIDER_ID } from "@prismshadow/penguin-server/model-catalog";
 import { ModelSetupGuide } from "@prismshadow/penguin-ui";
+import { startFirstWorkbench, useFirstWorkbench } from "../../lib/first-workbench-entry";
 import * as api from "../../api/endpoints";
 import { onDefaultModelsRequest, onModelsChanged } from "../../lib/default-models-request";
 import {
@@ -54,6 +55,11 @@ export function DefaultModelsLayer() {
   const projectId = currentProject?.projectId ?? null;
   const owner = currentProject?.role === "owner";
   const [phase, setPhase] = useState<Phase>("idle");
+  const guideScope =
+    phase === "guide" && onChat && owner && projectId
+      ? { projectId, agentId: "default_agent", machineId: null }
+      : null;
+  const guide = useFirstWorkbench(guideScope);
   /** The dialog was opened by the onboarding: its sentence says why. */
   const [fromOnboarding, setFromOnboarding] = useState(false);
   /** What is open shows on any page, not only over the chat pages (see the header). */
@@ -160,6 +166,17 @@ export function DefaultModelsLayer() {
         }))}
         keyText={S.defaultModels.keyText}
         keyAction={{ label: S.defaultModels.keyAction, onClick: () => toModels("/models") }}
+        {...(guide && guideScope
+          ? {
+              guideAction: {
+                label: S.firstWorkbench.title,
+                onClick: () => {
+                  close();
+                  startFirstWorkbench(guideScope);
+                },
+              },
+            }
+          : {})}
         laterLabel={S.defaultModels.later}
         onClose={close}
         closeLabel={S.common.close}

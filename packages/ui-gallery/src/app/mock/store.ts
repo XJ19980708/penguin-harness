@@ -10,10 +10,12 @@
  */
 import type { ServerEvent, SessionInfo } from "@prismshadow/penguin-server/api";
 import type { VoicePolishSettings } from "../../../../web/src/api/tool-types";
-import { buildFixtures, DEFAULT_MODEL } from "./fixtures";
+import { ApiError } from "./errors";
+import { buildFixtures, DEFAULT_MODEL, effectiveOf } from "./fixtures";
 import type { DemoFixtures } from "./fixtures";
 import { harnessTranscript, orgDeskTranscript } from "./harness-transcript";
 import { IDS } from "./ids";
+import { seedFreshProject } from "./fresh-project";
 import { raiseNotices } from "./notices";
 import {
   rsiEvaluatorTranscript,
@@ -127,22 +129,51 @@ export class DemoStore {
   signedIn: boolean;
   readonly userChannel = new Channel();
   readonly evolutionPlayback = new EvolutionClock();
+  private demoTakenOver = false;
   private readonly live = new Map<string, Live>();
   private created = 0;
+  private readonly remoteSessions = new Map<string, DemoStore>();
 
   constructor(
     private readonly init: StoreInit,
     now: number,
+    private readonly machine?: { id: string; catalog: DemoFixtures },
   ) {
     const { lang, signedIn, embedded, evolutionDemo, notices } = init;
     this.lang = lang;
     this.signedIn = signedIn;
+    if (machine) {
+      this.f = { ...machine.catalog, sessions: [] };
+      return;
+    }
     this.f = buildFixtures(lang, now, embedded);
+    if (init.freshProject) {
+      const f = this.f;
+      // Only the evaluator and test sessions belong to the example. They are hidden from the sidebar.
+      const children = new Set<string>([...IDS.sessions.evaluators, ...IDS.sessions.tests]);
+      f.sessions = evolutionDemo ? f.sessions.filter((s) => children.has(s.sessionId)) : [];
+      seedFreshProject(f, evolutionDemo === true);
+      f.schedules = [];
+      f.usage = [];
+      if (!evolutionDemo) {
+        delete f.models.defaultModel;
+        delete f.models.visionModel;
+        for (const provider of Object.values(f.models.providers ?? {}))
+          delete provider.apiKeyMasked;
+        for (const model of f.models.models) {
+          model.isDefault = false;
+          delete model.envKeyMasked;
+          if (model.credential) delete model.credential.apiKeyMasked;
+          model.effective = effectiveOf(model, f.models.providers ?? {});
+        }
+      }
+    }
     if (evolutionDemo) {
       this.f.chatDefaults.agentId = IDS.agents.general;
       this.f.chatDefaults.workspace = RSI_WORKSPACE;
     }
     if (notices) raiseNotices(this.f);
+    if (init.freshProject && embedded) this.f.prefs.initialPasswordBannerDismissed = true;
     const ref = DEFAULT_MODEL;
     const seeded: Record<string, Transcript> = {
       [IDS.sessions.done]: doneTranscript(lang, now, ref),
@@ -171,6 +202,31 @@ export class DemoStore {
   }
 
   // ---- Sessions --------------------------------------------------------------------------
+
+  /** A machine shares the Project catalog but owns its conversations and event channels. */
+  sessionsOn(machineId: string | null): DemoStore {
+    if (machineId === null) return this;
+    const machine = this.f.machines.machines.find(
+      (candidate) =>
+        candidate.machineId === machineId ||
+        candidate.id === machineId ||
+        candidate.alias === machineId,
+    );
+    if (machine?.local) return this;
+    if (!machine?.machineId || !machine.api) {
+      throw new ApiError(503, "not_connected", "The machine is not connected.");
+    }
+    const owner = machine.machineId;
+    let store = this.remoteSessions.get(owner);
+    if (!store) {
+      store = new DemoStore({ lang: this.lang, signedIn: this.signedIn }, Date.now(), {
+        id: owner,
+        catalog: this.f,
+      });
+      this.remoteSessions.set(owner, store);
+    }
+    return store;
+  }
 
   session(sessionId: string): SessionInfo | undefined {
     return this.f.sessions.find((s) => s.sessionId === sessionId);
@@ -221,7 +277,7 @@ export class DemoStore {
     this.created += 1;
     const now = Date.now();
     const row: SessionInfo = {
-      sessionId: `s-new-${this.created}`,
+      sessionId: `s-${this.machine ? this.machine.id + "-" : ""}new-${this.created}`,
       projectId: IDS.project,
       agentId,
       provider: body.provider ?? DEFAULT_MODEL.provider,
@@ -264,6 +320,15 @@ export class DemoStore {
     this.f.sessions.splice(index, 1);
     this.live.delete(sessionId);
     return true;
+  }
+
+  /** Stop the scripted reply, leaving its Session and all manual controls available. */
+  takeOverEvolution(): void {
+    this.demoTakenOver = true;
+    for (const [sessionId, live] of this.live) {
+      if (live.evolution) this.abort(sessionId);
+    }
+    this.evolutionPlayback.dispose();
   }
 
   /** Discard only the completed automatic round before the walkthrough starts its next one. */
@@ -438,6 +503,7 @@ export class DemoStore {
     const firstTurn = live.transcript.history.length === 0;
     live.evolution =
       this.init.evolutionDemo &&
+      !this.demoTakenOver &&
       firstTurn &&
       row.agentId === IDS.agents.general &&
       text === rsiPrompt(this.lang);
@@ -566,6 +632,7 @@ export class DemoStore {
   }
 
   dispose(): void {
+    for (const remote of this.remoteSessions.values()) remote.dispose();
     this.evolutionPlayback.dispose();
     for (const id of this.live.keys()) this.stopScript(id);
   }
@@ -586,6 +653,7 @@ interface StoreInit {
   /** The public site embeds a working Project. Gallery boards also exercise maintenance states. */
   embedded?: boolean;
   evolutionDemo?: boolean;
+  freshProject?: boolean;
 }
 
 /** The store the frame's language and sign-in state ask for; created once per document. */

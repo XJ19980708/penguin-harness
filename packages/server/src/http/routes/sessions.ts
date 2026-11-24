@@ -78,6 +78,7 @@ import { sseEndpoint, streamRevocation } from "../sse.js";
 import {
   badRequest,
   listingViewOfRequest,
+  optionalBoolean,
   optionalEnum,
   optionalSessionListPagingQuery,
   optionalString,
@@ -745,6 +746,7 @@ export function agentSessionsRoutes(deps: SessionsRouteDeps): Hono<AppEnv> {
       await deps.sessionService.listSessions(projectId, agentId, {
         ...(paging ? { paging } : {}),
         order,
+        ...(c.req.query("search") ? { search: c.req.query("search")! } : {}),
         ...(rawCategory !== undefined ? { category: rawCategory as SessionCategory } : {}),
         ...(rawWorkspaceGroup !== undefined ? { workspaceGroup: rawWorkspaceGroup } : {}),
         ...(rawCounts !== undefined ? { withCounts: true } : {}),
@@ -837,8 +839,13 @@ export function sessionsRoutes(deps: SessionsRouteDeps): Hono<AppEnv> {
     // call — too costly for list rows). The web's /model switch hands it to the new session's
     // [model_switch_from] block so the model can read the source history itself.
     const tracePath = hasTrace ? await deps.sessionService.latestTracePath(row) : undefined;
+    const modelSwitchFailure = deps.manager.modelSwitchFailure(row.sessionId);
     return c.json({
-      session: { ...info, ...(tracePath !== undefined ? { tracePath } : {}) },
+      session: {
+        ...info,
+        ...(tracePath !== undefined ? { tracePath } : {}),
+        ...(modelSwitchFailure ? { modelSwitchFailure } : {}),
+      },
     } satisfies SessionResponse);
   });
 
@@ -1102,11 +1109,12 @@ export function sessionsRoutes(deps: SessionsRouteDeps): Hono<AppEnv> {
   // records and the beat, none of the server events `/stream` adds (amsp/session-stream.ts).
   app.get("/:sessionId/amsp", (c) => {
     const row = resolveSession(c);
-    return amspSessionStream(
-      c,
-      deps.channels.get(row.sessionId),
-      streamRevocation(c, c.var.user, deps),
-    );
+    return amspSessionStream(c, deps.channels.get(row.sessionId), {
+      revocation: streamRevocation(c, c.var.user, deps),
+      authorize: () => {
+        resolveSession(c);
+      },
+    });
   });
 
   // The calls waiting on a decision, `?wait=` holding the answer until there is one: the Agent
@@ -1150,6 +1158,9 @@ export function sessionsRoutes(deps: SessionsRouteDeps): Hono<AppEnv> {
     return sseEndpoint(c, channel, {
       initialEvents,
       revocation: streamRevocation(c, c.var.user, deps),
+      authorize: () => {
+        resolveSession(c);
+      },
     });
   });
 
@@ -1323,6 +1334,37 @@ export function sessionsRoutes(deps: SessionsRouteDeps): Hono<AppEnv> {
     return c.json((await recalledResponse(recall)) satisfies RecalledMessageResponse);
   });
 
+  app.get("/:sessionId/subagents", async (c) => {
+    const row = resolveSession(c);
+    const raw = c.req.query("limit") ?? "25";
+    if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 100)
+      throw badRequest("limit must be an integer from 1 to 100.");
+    const before = c.req.query("before");
+    if (before !== undefined && !/^\d+\.\d+$/.test(before))
+      throw badRequest("Invalid subagent cursor.");
+    const all = (await deps.traceService.ownedSubagents(row)).reverse();
+    const [beforeFile, beforeOrdinal] = (before ?? "").split(".").map(Number);
+    const candidates =
+      before === undefined
+        ? all
+        : all.filter((item) => {
+            const [file, ordinal] = item.position.split(".").map(Number);
+            return file! < beforeFile! || (file === beforeFile && ordinal! < beforeOrdinal!);
+          });
+    const page = candidates.slice(0, Number(raw));
+    const items = page.map(({ sessionId, agentId, spawnedAt, title, turnKey }) => ({
+      sessionId,
+      agentId,
+      spawnedAt,
+      title,
+      turnKey,
+    }));
+    return c.json({
+      items,
+      nextCursor: candidates.length > page.length ? page.at(-1)!.position : null,
+    });
+  });
+
   // Panel message to one subagent child of this session (#272): a user input on the child,
   // whatever its state — steering while it runs, a follow-up run while it is idle, a revival
   // (resume-session semantics) when it was released — the same core channel input_subagent
@@ -1365,9 +1407,12 @@ export function sessionsRoutes(deps: SessionsRouteDeps): Hono<AppEnv> {
   // session survives for steering and follow-ups — a subagent session is never destroyed.
   // 202 aborted; 204 when the child is already idle or unknown (both
   // are "nothing left to stop", and the panel treats them alike).
-  app.post("/:sessionId/subagents/:childSessionId/abort", (c) => {
+  app.post("/:sessionId/subagents/:childSessionId/abort", async (c) => {
     const row = resolveSession(c);
-    const aborted = deps.manager.abortSubagentRun(row.sessionId, pathParam(c, "childSessionId"));
+    const aborted = await deps.manager.abortSubagentRun(
+      row.sessionId,
+      pathParam(c, "childSessionId"),
+    );
     return c.body(null, aborted ? 202 : 204);
   });
 
@@ -1591,7 +1636,8 @@ export function sessionsRoutes(deps: SessionsRouteDeps): Hono<AppEnv> {
       provider: requireString(body, "provider", { minLen: 1 }),
       modelId: requireString(body, "modelId", { minLen: 1 }),
     };
-    const outcome = await deps.manager.startSwitch(row.sessionId, ref);
+    const whenIdle = optionalBoolean(body, "whenIdle");
+    const outcome = await deps.manager.startSwitch(row.sessionId, ref, whenIdle);
     if (!outcome.switched) {
       return c.json({ sessionId: outcome.sessionId } satisfies TaskCreateResponse, 202);
     }

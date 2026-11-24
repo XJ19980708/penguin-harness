@@ -822,40 +822,42 @@ async function refreshTalk() {
     if (
       open === deck &&
       revision === talkRevision &&
-      (deck.pendingModel || (talk.status && talk.status !== "idle"))
+      (deck.waitingChoice || deck.pendingModel || (talk.status && talk.status !== "idle"))
     ) {
       talkTimer = setTimeout(() => void refreshTalk(), 4000);
     }
     return;
   }
   if (open !== deck || talkRevision !== revision) return;
-  const previousId = talk.sessionId;
-  const previousStatus = talk.status;
   talk = next;
-  if (
-    talk.sessionId &&
-    (!deck.model ||
-      previousId !== talk.sessionId ||
-      deck.pendingModel ||
-      previousStatus !== talk.status)
-  ) {
+  if (talk.sessionId) {
     try {
       await models.readSessionModel(deck, talk.sessionId);
-    } catch (error) {
-      if (open === deck && deck.pendingModel) notice(S.modelFailed(String(error.message || error)));
+      deck.choiceReadFailed = false;
+    } catch {
+      if (open === deck && !deck.choiceReadFailed && (deck.pendingModel || deck.waitingChoice)) {
+        deck.choiceReadFailed = true;
+        notice(S.choiceReadFailed);
+      }
     }
     if (open !== deck || revision !== talkRevision) return;
   } else if (!talk.sessionId) {
     deck.model = null;
+    deck.waitingChoice = null;
+    deck.pendingModel = null;
+    deck.effort = null;
   }
   const running = talk.status !== null && talk.status !== "idle";
   if (talk.sessionId !== null && (followedId !== talk.sessionId || reader === null))
     void follow(talk.sessionId);
   if (talk.sessionId === null) stopFollowing();
   // The stream says when a task ends; this is for a server without it, and for a missed end.
-  if (running || deck.pendingModel) {
+  if (running || deck.pendingModel || deck.waitingChoice) {
     if (talk.sessionId) void pendingApprovals(talk.sessionId);
-    talkTimer = setTimeout(() => void refreshTalk(), deck.pendingModel ? 700 : 4000);
+    talkTimer = setTimeout(
+      () => void refreshTalk(),
+      deck.pendingModel || deck.waitingChoice ? 700 : 4000,
+    );
   } else {
     ++approvalRead;
     approvals = [];
@@ -864,7 +866,7 @@ async function refreshTalk() {
 }
 
 async function ask(text, firstModel = null) {
-  if (open === null || open.pendingModel || open.choosingModel || text.trim() === "") return;
+  if (open === null || open.savingChoice || text.trim() === "") return;
   const o = open;
   // What the person just did reaches the file before the Agent reads it.
   clearTimeout(o.timer);
@@ -1039,7 +1041,18 @@ $("start-ask").onsubmit = async (event) => {
     return;
   }
   await createDeck(title, blankDeck(title));
-  await ask(text, chosen);
+  const deck = open;
+  if (!deck) return;
+  try {
+    await models.prepareStart(deck);
+  } catch (error) {
+    if (open === deck) {
+      $("prompt").value = text;
+      notice(S.choiceFailed(String(error.message || error)));
+    }
+    return;
+  }
+  if (open === deck) await ask(text, chosen);
   models.clearStartChoice();
 };
 

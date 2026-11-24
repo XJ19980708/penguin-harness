@@ -2,8 +2,8 @@
  * @penguinharness/computer-use — an Agent sees and operates the apps on this computer's desktop
  * through `penguin computer`, over vercel-labs' agent-desktop (Apache-2.0).
  *
- * A PLUGIN PACKAGE, not part of the platform, and not shipped with it: an administrator installs
- * it from the plugin market, and installing it on an Agent enables its server module (PRFC-0031).
+ * The product ships the plugin and its Skill. An administrator can enable its server module
+ * explicitly; installing the Skill on an Agent follows PRFC-0031.
  * Everything is here — the server module, the command, the settings card and the Skill — and the
  * host knows none of it (design: 05 「Computer Use」).
  *
@@ -90,7 +90,6 @@ const probes = new Map<string, Probe>();
         shortDescriptionZh: "经无障碍树查看并操作桌面应用。",
         category: "office-productivity",
         icon: "icon.svg",
-        preinstall: false,
         quickStart: {
           prompt:
             "Open the Calculator app, work out 12 × 34 with its buttons, and tell me the result it shows.",
@@ -157,7 +156,7 @@ const probes = new Map<string, Probe>();
               "Commands that act on the desktop are refused (user_active) while the person at this computer is using the keyboard or mouse — their last input under 3 seconds ago — so an Agent never works the same window at the same time. Where the input idle time cannot be read (Wayland, a machine without the readers) nothing pauses, and the card says so.",
             descriptionZh:
               "当使用这台电脑的人正在用键盘或鼠标时（最近一次输入不到 3 秒），作用于桌面的命令一律被拒绝（user_active），Agent 因此不会与人同时操作同一个窗口。读不到输入空闲时间的地方（Wayland、缺少读取工具的机器）不会暂停，卡片上会注明。",
-            default: true,
+            default: false,
           },
           clipboardRead: {
             type: "boolean",

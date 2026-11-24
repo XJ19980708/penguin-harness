@@ -29,6 +29,7 @@ import type { ReactNode, Ref } from "react";
 import { ICON_SIZE } from "../../../icon-scale";
 import { GlyphIcon } from "../../icons/glyph-icon/glyph-icon";
 import { ICONS } from "../../icons/icons";
+import { Chevron } from "../../icons/chevron/chevron";
 import { ChevronDown } from "../../icons/marks/marks";
 import { Text } from "../../content/typography/typography";
 import { NAV_FILL, NavRow } from "../../navigation/nav-list/nav-list";
@@ -170,12 +171,15 @@ export function SidebarNavEntry({ badge, ...row }: SidebarNavEntryProps) {
 export function SidebarListHeader({
   label,
   searching = false,
+  fold,
   children,
 }: {
   /** The group label naming the list below. */
   label: string;
   /** The search field is open in the controls' column. */
   searching?: boolean;
+  /** A list that folds as a whole gives its label the toggle. */
+  fold?: { open: boolean; toggle: () => void };
   /** The controls, or the open search field and the controls after it. */
   children: ReactNode;
 }) {
@@ -183,18 +187,38 @@ export function SidebarListHeader({
     <div
       data-layout-motion
       className={`mt-3 grid items-center px-1 pt-2 ${
-        searching ? "grid-cols-[0fr_1fr]" : "grid-cols-[1fr_1fr]"
+        searching
+          ? "grid-cols-[0fr_1fr]"
+          : fold
+            ? "grid-cols-[minmax(0,1fr)_auto]"
+            : "grid-cols-[1fr_1fr]"
       }`}
     >
-      <Text
-        as="span"
-        variant="eyebrow"
-        className={`min-w-0 overflow-hidden whitespace-nowrap px-1 transition-opacity duration-200 ${
-          searching ? "opacity-0" : "opacity-100"
-        }`}
-      >
-        {label}
-      </Text>
+      {fold ? (
+        <button
+          type="button"
+          aria-expanded={fold.open}
+          aria-label={label}
+          onClick={fold.toggle}
+          disabled={searching}
+          className={`flex min-w-0 items-center gap-1 overflow-hidden px-1 text-left ${searching ? "invisible" : ""}`}
+        >
+          <Text as="span" variant="eyebrow" className="min-w-0 flex-1 truncate">
+            {label}
+          </Text>
+          <Chevron open={fold.open} size={ICON_SIZE.chevronDense} className="text-fg-subtle" />
+        </button>
+      ) : (
+        <Text
+          as="span"
+          variant="eyebrow"
+          className={`min-w-0 overflow-hidden whitespace-nowrap px-1 transition-opacity duration-200 ${
+            searching ? "opacity-0" : "opacity-100"
+          }`}
+        >
+          {label}
+        </Text>
+      )}
       <div className="flex min-w-0 items-center justify-end gap-px">{children}</div>
     </div>
   );

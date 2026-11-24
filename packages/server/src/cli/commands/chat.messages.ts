@@ -19,8 +19,10 @@ export interface ChatText {
   chatThinkingConfigured(): string;
 
   chatHints(): string;
+  composerModeState(command: string, enabled: boolean): string;
 
   confirmExit(): string;
+  steerPrompt(): string;
 
   /** Acknowledgment printed when a line typed mid-run is queued as steering (echoes the text; delivered between turns). */
   steerQueued(text: string): string;
@@ -113,6 +115,7 @@ export const chatEn: ChatText = {
   chatHints: () =>
     "Type a message to start a conversation; end a line with \\; typing while a task runs steers the agent; /goal runs a goal to completion; /compact to compact the context; /clear to start a fresh session; /thinking changes the thinking level; /switch-model <provider> <model_id> switches the model (compacting the context first); /verbose toggles full tool output; /exit to quit; and Ctrl-C interrupts the current conversation.",
 
+  steerPrompt: () => "> Steer ",
   confirmExit: () => "Exit penguin? [y/N] ",
 
   steerQueued: (text) => `» steering queued (delivered with the next turn): ${text}`,
@@ -157,6 +160,7 @@ export const chatEn: ChatText = {
 
   switchModelHeld: (model) => `[model switch] the new conversation will use ${model}`,
 
+  composerModeState: (command, enabled) => `/${command} ${enabled ? "on" : "off"}`,
   verboseOn: () => "[verbose] on — tool output from here on shows in full",
 
   verboseOff: () =>
@@ -193,6 +197,7 @@ export const chatZh: ChatText = {
   chatHints: () =>
     "输入消息发起对话；行尾 \\ 续行；运行中输入可插话引导；/goal 以目标模式运行至完成；/compact 压缩上下文；/clear 开启全新会话；/thinking 调整思考等级；/switch-model <provider> <model_id> 切换模型（先压缩上下文）；/verbose 切换完整工具输出；/exit 退出；Ctrl-C 中断对话。",
 
+  steerPrompt: () => "> 插话 ",
   confirmExit: () => "确认退出 penguin？[y/N] ",
 
   steerQueued: (text) => `» 插话已排队（随下一轮送达）：${text}`,
@@ -234,6 +239,7 @@ export const chatZh: ChatText = {
 
   switchModelHeld: (model) => `[切换模型] 新对话将使用 ${model}`,
 
+  composerModeState: (command, enabled) => `/${command} ${enabled ? "已开启" : "已关闭"}`,
   verboseOn: () => "[详细输出] 已开启——后续工具输出完整显示（/verbose 切换）",
 
   verboseOff: () => "[详细输出] 已关闭——后续过长的工具输出将折叠（/verbose 切换）",

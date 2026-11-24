@@ -26,15 +26,12 @@ cycle: features/schedules -> features/ai-create
 cycle: features/schedules -> features/models
 cycle: features/terminal -> features/dock
 cycle: features/traces -> features/chat
-features/chat/history-load-failed.tsx -> features/machines/machine-card.tsx
-features/chat/history-loading.tsx -> features/machines/machine-card.tsx
 features/chat/machine-away.ts -> features/machines/machines-view.ts
 features/chat/model-switch.ts -> features/models/connection.ts
 features/models/models-page.tsx -> features/chat/draft-cache.ts
 features/plugins/plugin-card.tsx -> features/agents/archive-download.ts
 features/terminal/terminal-panel.tsx -> features/dock/dock-state.ts
 features/terminal/terminal-panel.tsx -> features/dock/dock-terminal.ts
-features/terminal/terminal-panel.tsx -> features/dock/panel-context.tsx
 features/terminal/terminal-panel.tsx -> features/dock/panel-registry.ts
 features/traces/trace-file-view.tsx -> features/chat/history-loading.tsx
 lib/account-sync/prefs.ts -> features/chat/steer-mode.ts

@@ -5,18 +5,18 @@
  *   follows the UI language — when the server ships a Chinese group name it's "Agent 自进化 /
  *   办公效率 / 软件开发 / AI 应用开发", falling back to English by default); a category tab narrows the grid and
  *   names itself in the address; a card's facts show the plugin's npm version, its install
- *   status as a glyph and its usage count, their words on hover; a plugin's detail opens over
+ *   count of Agents using it through the install action; a plugin's detail opens over
  *   the market, in the address, its tile carrying the plugin's custom icon (its icon.svg, served
  *   by URL and drawn as a mask in the text colour, never inlined; not the book fallback);
  * - the install flow's Agents step ("Install on Agent"): an Agent row + Install / Installed
- *   (hover flips to Uninstall) button, with optimistic updates on install/uninstall; its first row,
+ *   and explicit owner-only Uninstall action, with optimistic updates on install/uninstall; its first row,
  *   「新建空白 Agent」, opens Create Agent over it prefilled with the plugin, and the Agent it
  *   creates joins the list installed while the list stays open;
  * - Quick invoke is gated on the currently selected agent having the skill installed (here the
  *   current agent is default_agent; its button is disabled for a preinstall:false skill like
- *   remote-claude-code the current agent lacks);
+ *   company-setup the current agent lacks);
  * - "Quick invoke" navigates to /chat/new (default_agent), **prefilling** the invoke text in the
- *   UI language (zh: "使用 X 技能") and preselecting that skill — the toolbar's skill dropdown
+ *   UI language and preselecting its declared skill — the toolbar's skill dropdown
  *   button shows a count badge of 1, and that item shows as selected in the menu;
  * - the skill dropdown: the search box filters by name (typing "sdk" leaves only
  *   penguin-sdk); clicking a row toggles selection **without closing the menu**;
@@ -129,26 +129,23 @@ test("skills: library list and cards -> manage-install Modal -> quick-invoke pre
   for (const s of PLUGINS) {
     await expect(card(s)).toBeVisible();
   }
-  // A cover card's facts are marks: `v<npm version>`, the status as its glyph and the count of
-  // Agents using it, their words on hover and for assistive technology (default_agent has every
-  // preinstalled plugin -> installed, at least 1 in use).
+  // The install action reports how many Agents use the package on the server.
   const facts = card("data-analysis");
+  const installAction = facts.getByRole("button", { name: /个 Agent 已装 · 数据分析$/ });
   await expect(facts.getByText(/^v\d+\.\d+\.\d+$/)).toBeVisible();
-  await expect(facts.locator('[data-testid="plugin-status"]')).toHaveAttribute(
-    "data-tooltip",
-    /^已安装/,
+  await expect(installAction).toBeEnabled();
+  const plugins = (await (await page.request.get(BASE + "/api/plugins")).json()).groups.flatMap(
+    (group) => group.plugins,
   );
-  await expect(facts.locator('[data-testid="plugin-used-by"]')).toHaveAttribute(
-    "data-tooltip",
-    /Agent 在用/,
-  );
+  const brief = plugins.find((item) => item.name === "data-analysis").quickStart.promptZh;
+  expect(brief).toBeTruthy();
 
   // Quick invoke opens a draft on the currently selected Agent (default_agent here), so it's
   // gated on that Agent having one of the plugin's skills: default_agent ships every preinstalled
-  // plugin (data-analysis is enabled), while remote-claude-code is preinstall:false and
+  // plugin (data-analysis is enabled), while company-setup is preinstall:false and
   // absent from it, so its button is disabled.
-  await expect(page.getByRole("button", { name: "快速开始 data-analysis" })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "快速开始 use-claude-code" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "快速调用 · 数据分析" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "快速调用 · 智能体公司" })).toBeDisabled();
 
   // The plugin's icon, on the tile beside its name in the detail: the DTO names the icon by URL,
   // and a monochrome one is drawn as a mask in the text colour (an aria-hidden span over a hidden
@@ -179,22 +176,20 @@ test("skills: library list and cards -> manage-install Modal -> quick-invoke pre
   await allTab.click();
   await expect(card("default-rsi-toolkit")).toBeVisible();
 
-  // —— Install on Agent Modal: an Agent row + Install/Installed (clicking Installed uninstalls) ——
-  await page.getByRole("button", { name: "安装到 Agent data-analysis" }).click();
+  // The shared flow shows each Agent and its available action.
+  await installAction.click();
   const dialog = page.getByRole("dialog").filter({ hasText: "安装到 Agent" });
-  // default_agent (display name General Agent) has everything preinstalled -> "已安装"
-  // ("Installed", whose accessible name is the uninstall action); agent_helper has nothing
-  // installed -> "安装" ("Install").
+  // The default Agent already carries the plugin. The helper can install it.
   const uninstallDefault = page.getByRole("button", { name: "卸载 default_agent" });
   const installHelper = page.getByRole("button", { name: "安装 agent_helper" });
   await expect(uninstallDefault).toBeVisible();
-  await expect(uninstallDefault).toContainText("已安装");
+  await expect(uninstallDefault).toContainText("卸载");
   await expect(installHelper).toBeVisible();
-  // Install onto helper: optimistic update, the button flips to "已安装" ("Installed", the uninstall action).
+  // Install on the helper, then read the result from the server.
   await installHelper.click();
   const uninstallHelper = page.getByRole("button", { name: "卸载 agent_helper" });
   await expect(uninstallHelper).toBeVisible();
-  await expect(uninstallHelper).toContainText("已安装");
+  await expect(uninstallHelper).toContainText("卸载");
   // Server-side truth converges: the plugin's skill really does appear in helper's installed skills.
   await expect
     .poll(async () => {
@@ -204,8 +199,12 @@ test("skills: library list and cards -> manage-install Modal -> quick-invoke pre
       return res.skills.map((s) => s.name);
     })
     .toContain("data-analysis");
-  // Clicking "已安装" ("Installed") uninstalls: flips back to "安装" ("Install").
+  // An explicit confirmation removes only the chosen Agent’s installation.
   await uninstallHelper.click();
+  await page
+    .getByRole("dialog", { name: "卸载 数据分析" })
+    .getByRole("button", { name: "卸载", exact: true })
+    .click();
   await expect(page.getByRole("button", { name: "安装 agent_helper" })).toBeVisible();
   // The first row, 「新建空白 Agent」: Create Agent opens over the list with the plugin ticked;
   // once created, it closes and the new Agent is in the still-open list, installed.
@@ -215,7 +214,7 @@ test("skills: library list and cards -> manage-install Modal -> quick-invoke pre
   await createDialog.getByRole("textbox", { name: "Agent id", exact: true }).fill("blank_analyst");
   await createDialog.getByRole("button", { name: "创建", exact: true }).click();
   await expect(createDialog).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "卸载 blank_analyst" })).toContainText("已安装");
+  await expect(page.getByRole("button", { name: "卸载 blank_analyst" })).toContainText("卸载");
   await expect
     .poll(async () => {
       const res = await (
@@ -233,11 +232,11 @@ test("skills: library list and cards -> manage-install Modal -> quick-invoke pre
   await expect(dialog).toHaveCount(0);
 
   // —— Quick invoke: navigates to /chat/new (default_agent), prefilling the invoke text + preselecting that skill ——
-  await page.getByRole("button", { name: "快速开始 data-analysis" }).click();
+  await page.getByRole("button", { name: "快速调用 · 数据分析" }).click();
   await page.waitForURL(/\/chat\/new$/);
-  const ta = page.getByPlaceholder(/输入消息/);
-  // Prefilled per the UI language (zh): 使用 X 技能 ("use the X skill").
-  await expect(ta).toHaveValue("使用 data-analysis 技能");
+  const ta = page.getByRole("textbox", { name: /输入消息/ });
+  // Quick invoke inserts the Chinese example exactly as the library supplied it.
+  await expect(ta).toHaveValue(brief);
   // The draft belongs to default_agent (display name General Agent).
   await expect(page.getByLabel("选择 Agent")).toContainText("General Agent");
 
@@ -267,7 +266,7 @@ test("skills: library list and cards -> manage-install Modal -> quick-invoke pre
 
   // —— Survives a reload (#74 comment): checking the dropdown writes into the draft immediately, so both the body and the selection persist after a reload ——
   await page.reload();
-  await expect(ta).toHaveValue("使用 data-analysis 技能");
+  await expect(ta).toHaveValue(brief);
   await expect(skillsBtn).toContainText("2");
   await skillsBtn.click();
   await expect(row("penguin-sdk")).toHaveAttribute("aria-pressed", "true");
@@ -285,10 +284,10 @@ test("skills: library list and cards -> manage-install Modal -> quick-invoke pre
   const sessionId = page.url().split("/chat/")[1];
 
   // Message stream: the block collapses into a "使用技能" ("Use skills") banner, and the
-  // prefilled body "使用 data-analysis 技能" still renders normally; the selection clears once
+  // full brief still renders normally; the selection clears once
   // sending succeeds (the dropdown button's badge disappears).
   await expect(page.getByText(/使用技能.*data-analysis/)).toBeVisible();
-  await expect(page.getByText("使用 data-analysis 技能", { exact: true })).toBeVisible();
+  await expect(page.getByText(brief, { exact: true })).toBeVisible();
   await expect(skillsBtn).not.toContainText("1");
 
   // The mock LLM's fallback reply completes a full round (allow-all auto-approves exec_command).
@@ -319,6 +318,6 @@ test("skills: library list and cards -> manage-install Modal -> quick-invoke pre
   ).json();
   const flat = JSON.stringify(messages);
   expect(flat, "stored message keeps the [use_skills] block").toContain("[use_skills]");
-  expect(flat, "block lists the selected skill").toContain("skills: agent-initialization");
-  expect(flat, "prefilled body follows the block").toContain("使用 agent-initialization 技能");
+  expect(flat, "block lists the selected skill").toContain("data-analysis");
+  expect(flat, "prefilled body follows the block").toContain(brief);
 });

@@ -16,42 +16,11 @@ import type { ThinkingLevelName } from "@prismshadow/penguin-core/interfaces";
 import type { PeakWindows } from "./peak-windows";
 import type { ProtocolClientType } from "./protocol-client-types";
 import type { ModelGroupSort } from "../features/models/model-sort";
-import { EVOLUTION_DEMO } from "./evolution-demo";
 import type { AgentAuthor, SemanticIdSuggestReason } from "@prismshadow/penguin-server/api";
 import { setWebLocale } from "@prismshadow/penguin-web-plugin/host";
 
 export const zh = {
   appName: "PenguinHarness",
-  firstWorkbench: {
-    updateNeeded: "此智能体安装的是旧版引导。更新后即可使用对话回复生成清单。",
-    update: "更新此智能体的引导",
-    updateWarning:
-      "用库中的版本替换此智能体的引导代码？本地编辑过的引导代码将被覆盖。引导进度和清单数据会保留。",
-    updateUnavailable: "此服务端的插件库还没有新版引导。",
-    title: "我的第一个工作台",
-    help: "用自己的对话生成清单，安装后测试。",
-    resume: "开始或继续引导",
-    later: "收起",
-    refresh: "重新读取",
-    loading: "正在读取…",
-    generating: "正在生成清单…",
-    waitReply: "请等待此智能体的对话完成一条回复。",
-    models: "打开模型库配置服务商，然后在对话输入框旁选择模型。",
-    chat: "在输入框旁选择模型，发送你想做成清单的任务，读完回复后继续。",
-    reply: "用于生成的回复",
-    feedback: "清单修改意见",
-    modelSettings: "打开模型库",
-    toChat: "前往对话",
-    useReply: "使用这段对话",
-    retryChat: "重试已保存的请求",
-    generate: "生成清单",
-    verified: "测试通过。清单已保存、完成并删除测试条目。",
-    install: "安装清单",
-    open: "打开清单",
-    test: "测试清单",
-    testItem: "引导测试条目",
-    download: "下载插件",
-  },
 
   voice: {
     /** The Project settings page of the multimodal models. */
@@ -665,6 +634,9 @@ export const zh = {
     chooseSession: "选择会话",
     searchSessions: "搜索全部会话",
     searchActiveSessions: "搜索有运行中终端的会话",
+    searchBrowserSessions: "搜索打开了浏览器页面的会话",
+    noOpenBrowserPages: "没有打开的浏览器页面",
+    startSessionBrowser: "要打开页面，请从会话的快捷方式中选择「浏览器」。",
     noOpenTerminals: "没有运行中的终端",
     startSessionTerminal: "要新建终端，请打开一个会话，从快捷方式中选择「终端」。",
     emptySessions: "未找到匹配的会话。",
@@ -1236,6 +1208,10 @@ export const zh = {
     groups: "模型分组",
     /** Footer toggle while models without a key are listed: turns the listing back off. */
     hideModelsWithoutKey: "隐藏未配置 key 的模型",
+    /** Overlay shown over the model picker when no model in the list has an API key configured. */
+    noKeyTitle: "尚未配置可用的模型",
+    noKeyHint: "请前往模型库连接模型提供商或配置 API Key",
+    goToModels: "前往模型库",
     /**
      * Footer keyboard legend; `mod` is "⌥" on macOS and "Alt+" elsewhere. Only the two moves a
      * list does not suggest by itself — ↑↓, Enter and Esc go without saying, and the footer
@@ -1337,23 +1313,18 @@ export const zh = {
     more: "更多",
     /** The More menu's row that lists the recorded versions. */
     historyAction: "历史版本",
+    /** Removal in a running app's row menu, where a bare "remove" would read as closing the app. */
+    removeWorkbench: "移除工作台",
+    /** A full page's command in the palette: the app, then what it does. */
+    paletteAction: (app: string, action: string): string => `${app}：${action}`,
     /** The full page's way out when it was opened from the App Center. */
     exitToAppCenter: "退出全页模式（回到应用中心）",
   },
   /** The sidebar's app list, under the nav and above the conversations (main-sidebar-apps.tsx). */
   pageWorkspace: {
-    leftPane: "左侧页面",
-    rightPane: "右侧页面",
     restore: "恢复",
     workbenches: "工作台",
-    left: "在左侧打开",
-    right: "在右侧打开",
-    whole: "整页显示",
-    swap: "交换两侧",
     separate: "在新窗口打开",
-    actions: "分栏操作",
-    closeView: "关闭视图",
-    resize: "调整页面宽度",
     empty: "此 Agent 没有可打开的工作台。",
   },
   sidebarApps: {
@@ -1436,7 +1407,6 @@ export const zh = {
       back: "返回",
       /** "Move to…": the folders it can join, then the apps it can make a new folder with. */
       toFolders: "移入分组",
-      newFolderWith: "与其组成新分组",
     },
     restoreTitle: "恢复默认排列",
     restoreBody: "应用中心将回到默认顺序：你的排序与分组都会清除，应用本身不受影响。",
@@ -2376,7 +2346,7 @@ export const zh = {
     builtinUndeletable: "内置 Agent 不可被删除",
     /** The system Agent (lib/builtin-agents.ts): its name and one line, never read from its file. */
     systemName: "系统",
-    systemDescription: "系统应用的所有者：模型库、插件市场、机器管理、成本中心与评估中心。",
+    systemDescription: "负责模型库、插件市场、机器管理和成本中心。",
     /** The pill after its name on the Agents page, and what the pill means. */
     systemTag: "系统",
     systemTagHint: "系统 Agent 拥有系统应用；它不对话、不装插件，也不能删除或导出。",
@@ -2956,7 +2926,7 @@ export const zh = {
      */
     connectDefaultSwitchTitle: "更换默认模型",
     connectDefaultOffer: (group: string, current: string, model: string): string =>
-      `已连接 ${group}。当前默认模型 ${current} 不在这个分组里，要换成 ${model} 吗？更换后，新建的 Session 将默认使用它。`,
+      `已连接 ${group}。当前默认模型 ${current} 不在这个分组里，要换成 ${model}吗？更换后，新建的 Session 将默认使用它。`,
     connectDefaultOfferUnset: (group: string, model: string): string =>
       `已连接 ${group}。要把 ${model} 设为默认模型吗？新建的 Session 将默认使用它。`,
     connectDefaultSwitch: "更换",
@@ -3458,12 +3428,6 @@ export const zh = {
     runsPartly: (reason: string) => `此构建上有一部分未生效：${reason}`,
     /** Page notice while this build cannot fully run a listed plugin. */
     unsatisfiedNotice: (n: number) => `当前构建无法完整运行 ${n} 个已装插件，原因见各自的条目。`,
-    /** The notice's action: filters the list down to those rows. */
-    unsatisfiedShow: "查看",
-    /** Page notice while the filter beside the search narrows the list to the incompatible plugins. */
-    incompatibleOnlyNotice: "当前只显示不兼容的插件。",
-    /** That notice's action: turns the filter off. */
-    incompatibleOnlyShowAll: "显示全部",
     /** The admin's notice while members' requests to run a plugin's server module wait. */
     moduleRequestsNotice: (n: number) => `${n} 个服务端模块等待启用`,
     /** That notice's action: opens the Settings dialog's module requests page, where they are decided. */
@@ -3495,24 +3459,61 @@ export const zh = {
       flowTitle: (name: string) => `安装 ${name}`,
       backToServer: "返回服务端步骤",
       toAgents: "继续选择 Agent",
-      stepServer: "安装到服务端",
-      stepAgents: "安装到 Agent",
-      stepOf: (step: number, steps: number) => `第 ${step} 步，共 ${steps} 步`,
-      stepDone: "已完成",
+      ready: "服务端已准备好",
+      /** Where the plugin installs, under its name, when no machine is selected. */
+      thisServer: "这台服务器",
+      /** The primary button of a plugin the server already carries. */
+      enableNow: "启用",
+      installDetails: "对服务端的影响",
+      chooseAgent: "选择智能体",
+      chooseAgentHelp: "选择要使用这款插件的智能体。你可以依次添加给多个智能体。",
+      /** The same step right after this sheet installed the plugin. */
+      chooseAfterInstall: "插件已经装好。选一个智能体来使用它；添加之前，没有智能体会用到它。",
+      chooseLater: "以后再选",
+      addAnother: "添加给其他智能体",
+      prepareForAgents: "这台服务器上的所有项目共用一份插件。安装后，选择哪些智能体可以使用它。",
+      preparePackage: "这台服务器上的所有项目共用一份插件。安装后即可查看它提供的功能。",
+      prepareService: "这台服务器上的所有项目共用一份插件。这项服务无需添加给智能体。",
+      projectServiceOff: "当前项目尚未启用这项服务。你仍可将插件添加给智能体。",
+      projectReady: "当前项目已启用这款插件的服务。",
+      projectServiceHelp: "插件已随服务端提供，启用后当前项目就能使用这项服务。",
+      add: "添加",
+      addToAgent: (name: string) => `添加给 ${name}`,
+      addedToAgent: "已添加",
       serverDone: (name: string) => `${name} 已在服务端，所有 Project 共用。`,
-      askBody: "它还不在服务端：请管理员把它安装到服务端，装好后你再把它装到 Agent。",
+      askTitle: "需要管理员来安装",
+      askBody:
+        "这款插件还没有装到这台服务器，只有管理员能安装。点下面的按钮告诉管理员，装好后再回来选择智能体。",
       askAdmin: "请管理员安装",
-      asked: "已请管理员安装。它装到服务端后，再回到这里把它装到 Agent。",
+      askedTitle: "已经告诉管理员",
+      asked: "管理员装好之后，回到这里选择要使用它的智能体。",
       finish: "完成",
-      /** The flow's Agent step: how the Agents' copies relate to the server. */
-      onServer: "从服务端卸载会同时从所有 Agent 卸载。",
-      /** Progress on the clicked control. */
-      checking: "检查插件源…",
-      installing: "安装中…",
-      fromOffline: "从离线包安装…",
-      loading: "加载模块…",
-      /** The same steps on a card's one-line install control. */
-      stepShort: { checking: "检查插件源…", fromOffline: "从离线包安装…", loading: "加载模块…" },
+      /** The install sheet while the server works: one sentence per stage. */
+      starting: "正在准备…",
+      checking: "正在查找这款插件…",
+      installing: "正在下载并安装…",
+      downloadingNow: "正在下载…",
+      fromOffline: "正在用服务器自带的安装包安装…",
+      loading: "正在启动插件…",
+      /** The same stage when the install is written for another machine. */
+      handing: "正在交给那台机器…",
+      /** The same stages on a card's one-line install control. */
+      stepShort: {
+        checking: "查找中…",
+        installing: "安装中…",
+        fromOffline: "安装中…",
+        loading: "启动中…",
+      },
+      progressLabel: (name: string) => `${name} 的安装进度`,
+      noCancel: "安装开始后不能中途取消。关掉这个窗口，安装会在后台继续。",
+      background: "在后台继续",
+      /** The sheet once everything it started is complete. */
+      doneTitle: (name: string) => `${name} 可以用了`,
+      doneAgents: (agents: string) => `已添加给 ${agents}。`,
+      doneService: "它已经装到这台服务器，当前项目现在就能使用。",
+      /** The sheet when the server install failed. */
+      failedTitle: (name: string) => `没能装上 ${name}`,
+      failedHelp: "可以再试一次；一直失败的话，换一个插件源，或者从文件导入。",
       /** The server-uninstall confirm. */
       uninstallTitle: (name: string) => `从服务端卸载 ${name}`,
       uninstallBody: (name: string, agents: number) =>
@@ -3612,12 +3613,6 @@ export const zh = {
     openSettings: "设置",
     pageDesc:
       "所有插件按分类列出。只含技能和／或钩子包的插件随本次构建自带，装到 Agent 上使用；服务端模块插件（如 Agent 运行沙箱后端）由管理员安装到整个服务端。",
-    /**
-     * The filter beside the search: a toggle that narrows the list to the plugins this build cannot
-     * fully run, remembered in this browser; the group's accessible name, and the toggle's words.
-     */
-    filterLabel: "筛选插件",
-    incompatibleOnlyFilter: "只看不兼容",
     /** The grouping select: its accessible name, and its options, each a phrase that says what it does. */
     groupByLabel: "分组方式",
     groupBy: {
@@ -4376,10 +4371,11 @@ export const zh = {
     newSessionInWorkspace: "在此工作区新建对话",
     /** The start page's dashboard (features/chat/start-dashboard.tsx): three counts beside the brand, and the examples block under the composer. */
     start: {
-      tagline: "创建你的第一个自进化 Agent OS",
-      shuffle: "换一组示例",
-      moreExamples: "更多示例",
+      tagline: "创建你的第一个自进化 Harness OS",
       examplesTitle: "示例与快捷指令",
+      appsSearchPlaceholder: "搜索应用…",
+      appsEmptyHint: "还没有应用，先点「构建新应用」做一个",
+      appsNoMatch: "没有匹配的应用",
     },
     shortcuts: {
       retry: "重新加载我的快捷指令",
@@ -4401,127 +4397,27 @@ export const zh = {
     },
     /** Choosing an example fills the editable composer. */
     exampleTasks: {
-      game: {
-        label: "企鹅滑雪",
-        desc: "滑雪大冒险式的 2D 小游戏：企鹅踩着滑雪板冲下陡坡，飞过坡顶在空中翻滚得分，摔倒了爬起来接着滑",
-        prompt: `做一个能离线打开的单文件 2D 滑雪游戏。企鹅踩着醒目的滑雪板，玩家能提前看清前方坡面。下坡加速，越过坡顶时带着原速度腾空；在空中按住空格或按住画面翻转。第一次跳跃要容易上手。平稳落地后显示完成的动作和得分，摔倒损失速度，企鹅爬起来接着滑。起跳、落地和摔倒有各自的动作与音效，可静音。不刷新页面就能暂停、继续和重开。
+      buildApp: {
+        label: "构建新应用",
+        desc: "为当前 Agent 构建一个上线到应用中心的工作台应用",
+        prompt: `为我构建一个新的工作台（Workbench）应用，安装到当前 Agent 并上线到应用中心（在 package.json 中开启 penguin.appCenter.show）。构建时应当采用最现代的设计，达到真实商业产品一样的质量，并在完成后验证应用能够正常加载运行：
+<输入你的想法>
 
-用现有工具分别走查键盘和触屏操作，试一次翻转落地、一次摔倒恢复，再重开一局。交付时说明打开方式、玩法及实际验证的动作。`,
+示例：构建一个 PenguinHarness 客服应用，类似一个工单系统，可以解答 PenguinHarness 相关的使用问题，并且给出问题引用来源。`,
       },
-      gamecenter: {
-        label: "迷你游戏厅",
-        desc: "十款玩法各异的离线小游戏，支持键盘和触屏，统一从游戏大厅进入",
-        prompt: `做一个离线迷你游戏厅，包含十个玩法不同的游戏，例如贪吃蛇、数字合并、下落方块、打砖块、扫雷、记忆翻牌、推箱子、太空射击、跳跃平台和节奏点击。每款都有独立可玩的页面，统一从大厅进入。开局说清目标和操作；输入立即影响游戏，根据各自规则显示分数或剩余步数、胜负结算和一键重开。
+      optimizeApp: {
+        label: "优化已有应用",
+        desc: "选择一个已有的工作台应用，改进它的界面设计、交互体验或功能",
+        promptFor: (appTitle: string, agentId: string, workbenchId: string): string =>
+          `优化当前应用「${appTitle}」（Agent \`${agentId}\` 下的工作台 \`${workbenchId}\`）的<输入你的需求>。如果没有对应的 benchmark，可以直接阅读现有工作台代码开始优化过程，完成后重新加载并验证效果。
 
-支持键盘和触屏，棋盘里的滑动与点击不会误滚页面，返回大厅始终可达，只有当前游戏继续计时或发声。资源随页面提供，断网也能打开。逐款从大厅进入，试其核心动作、结算、重开；在手机尺寸下返回大厅再换一款。交付启动文件并说明实际走查的结果。`,
+示例：优化当前应用的界面，让新手小白、不懂计算机的人也可以快速学会使用，必要时候添加引导教程。`,
       },
-      lol: {
-        label: "英雄联盟音乐",
-        desc: "用 SoundCloud Widget API 播放历届 Worlds 主题曲，单文件即开即用",
-        prompt: `用可见的 SoundCloud 官方播放器和 Widget API（https://developers.soundcloud.com/docs/api/html5-widget）做一个单文件 Worlds 主题曲播放器，保留以下八首官方链接：
-- Warriors (S4) — https://soundcloud.com/leagueoflegends/warriors
-- Worlds Collide (S5) — https://soundcloud.com/leagueoflegends/worlds-collide
-- Legends Never Die (S7) — https://soundcloud.com/leagueoflegends/legends-never-die
-- Phoenix (S9) — https://soundcloud.com/leagueoflegends/phoenix
-- Burn It All Down (S11) — https://soundcloud.com/leagueoflegends/burn-it-all-down
-- GODS (S13) — https://soundcloud.com/leagueoflegends/gods
-- Heavy Is The Crown (S14) — https://soundcloud.com/linkinpark/heavy-is-the-crown
-- Sacrifice (S15) — https://soundcloud.com/leagueoflegends/sacrifice
-
-手机与桌面都能选曲、播放暂停、拖进度、切歌、静音和调节音量。显示当前曲目、已播时间和总时长；键盘控制不影响正在操作的按钮或滑杆。读取 Widget 的 READY、PLAY、PAUSE、PLAY_PROGRESS、FINISH 和错误事件，确认真实播放后再切按钮状态和更新进度。嵌入加载慢、被拦或离线时显示当前状态、重试和所选曲目的官方链接；SDK 加载失败仍能浏览歌单。
-
-实际点击播放一首，确认官方上报的位置在增加，再试暂停、跳到指定位置和换歌；也测试阻断嵌入时去官方页面的入口。说明在当前网络下验证了哪些结果。`,
-      },
-      rhythmRunner: {
-        label: "节奏跑酷",
-        desc: "喵斯快跑式的节奏跑酷：接上方音符时企鹅飞起来，接下方音符时趴上雪橇贴地滑行",
-        prompt: `做一个单文件离线企鹅节奏跑酷。制作一段原创、确实能听到的器乐和对应谱面。玩家点开始后，音乐播放与两路音符判定使用同一个音频时钟。按上路立即展翅起飞，按下路立即趴上雪橇；准备两个按键和两块易点的触区。先用稀疏音符教会两路操作，再逐渐组合。Perfect、Great、Miss 有不同反馈，连击能累积也会中断，漏接仍能听完。支持静音、暂停、同步续播、结算与重玩。
-
-实际走完一首，确认音乐有声，两路都能命中，故意早按或晚按有对应判定，暂停后节拍对得上，第二局从头计分。交付文件、操作方式和验证结果。`,
-      },
-      ragDocsExpert: {
-        label: "文档问答",
-        desc: "新建文档专家智能体，在专属工作台检索文档、提问并查看来源引用",
-        prompt: `新建 Claude Code 文档专家 Agent，交付可安装的 PenguinHarness 工作台。索引 https://github.com/ericbuess/claude-code-docs，记录取得的版本与日期。支持检索、提问并从回答引用跳到支撑结论的具体标题或段落。无匹配要说明，下载失败可重试；离线仍可读上次成功的索引，显示其日期。首次取不到来源时可导入本地副本。
-
-在已有权限范围安装并打开工作台。用真实段落可回答的问题检索、追问并打开引用，再问一个缺乏依据的问题。走查键盘与手机导航，说明怎样进入 Agent 和工作台，以及实际验证的结果。`,
-      },
-      investmentCopilot: {
-        label: "投资分析",
-        desc: "新建投资分析智能体，在专属工作台看行情、查公司并追问市场因素",
-        prompt: `新建投资研究 Agent，交付可安装的 PenguinHarness 工作台。能按名称找上市公司，按相同区间与币种比较涨跌，从板块表现追到新闻或财报来源。使用已获授权的行情源，显示时间、币种、延迟情况，每五分钟或按需刷新。没有数据服务时允许导入用户提供的带时间样本，并明确标为样本。行情过期、缺失或公司未上市要说明；刷新失败保留上次结果，可重试。解释需能打开引用，把推断与事实区分开。
-
-安装工作台，用有出处的行情或用户样本实际比较一次，查一家找不到的公司，试失败重试，在窄屏与键盘下打开来源。说明入口及使用的数据。`,
-      },
-      legalDesk: {
-        label: "法务助手",
-        desc: "新建法务智能体，在专属工作台上传合同、查看处理状态并下载审阅报告",
-        prompt: `新建合同审阅 Agent，交付可安装的 PenguinHarness 工作台。能上传合同、查看每份文件的处理状态、重新打开结果并下载报告。每条意见引用原文，定位到页码、章节或段落，解释风险并给出供审阅的修改建议。不同文件的发现分别保存；不支持的格式或读不出的文件说明原因，可以替换或重试。只处理用户提供的文档，示例合同需注明。
-
-实际安装，用一份短样本走查上传、找到原文、下载报告并核对引文，再试无法读取的文件，重新打开第一份结果。明暗主题下均可用键盘和触屏上传及取回报告。说明入口与实际测试结果。`,
-      },
-      agentBenchmarkBuild: {
-        label: "决策评测",
-        desc: "创建一个通用决策 Agent，并用足球、售后和投资任务检验它",
-        prompt: `请依次使用 \`agent-initialization\` 和 \`benchmark-design\`，创建决策 Agent，并产出 Frozen Benchmark 与 Formal Baseline。
-
-Agent：
-- id：\`${EVOLUTION_DEMO.agentId}\`
-- 能力：面对有限选项，在公开信息不足或冲突时仍能给出稳定、可解释的选择
-- installed_skills：\`[]\`
-
-Benchmark：
-- id：\`${EVOLUTION_DEMO.benchmarkId}\`
-- capability：从公开规则、历史案例和当前事实中形成并迁移稳定的有限选择决策过程
-- desired_baseline_score：\`<75\`
-- pilot_iteration_limit：\`5\`
-
-场景：
-1. 根据历史比赛与当前信息进行足球投注决策。
-2. 根据售后政策与工单事实选择处置动作。
-3. 根据投资策略、历史市场与当前指标选择投资动作。`,
-      },
-      agentOptimization: {
-        label: "优化智能体",
-        desc: "根据已有评测结果改进 Agent，并验证新版本是否真正提升",
-        prompt: `请使用 \`agent-optimization\`，根据 Frozen Benchmark 优化决策 Agent。
-
-- test_agent_id：\`${EVOLUTION_DEMO.agentId}\`
-- benchmark_id：\`${EVOLUTION_DEMO.benchmarkId}\`
-- capability_direction：提高信息不完整、规则冲突和有限选项决策中的稳定性
-- runs：\`3\`
-- desired_score：\`>=95\`
-- candidate_round_limit：\`5\``,
-      },
-      benchmarkImport: {
-        label: "导入工单评测",
-        desc: "导入 GDPEVO Essential 服务工单处理场景的训练集与测试集：在训练集上优化 Agent，再到没见过的测试题上检验提升",
-        prompt:
-          "用 `benchmark-design` 导入训练集及配对测试集：" +
-          "https://github.com/Prism-Shadow/penguin-harness-benchmark/tree/main/packages/penguinharness-benchmark-gdpevo-essential-service-ticket-resolution-train ，" +
-          "本项目已有则告知，不要覆盖。",
-      },
-      dailyPlan: {
-        label: "每日计划",
-        desc: "每天 09:00 在同一个会话里聊当天计划，并回顾昨天的进展",
-        prompt:
-          "建一个定时任务：每天早上 9 点在这个会话里和我聊今天的计划。" +
-          "先回看上文说清昨天定的事做完了多少、哪些卡住，再给我一份排好序的今日候选、每条一句理由，" +
-          "我确认后写成清单。",
-      },
-      githubDigest: {
-        label: "GitHub简报",
-        desc: "定时跑一遍仓库的 Issue、PR 与 CI，日报结尾给出按优先级排序的建议",
-        prompt:
-          "建一个定时任务：每天早上用 gh 汇总一个 GitHub 仓库的 Issue、PR 与 CI 状态，" +
-          "挑出停滞的、待评审的和挂掉的，结尾给出按优先级排序的建议，每条说清为什么排在这个位置。",
-      },
-      memoryReview: {
-        label: "每周记忆回顾",
-        desc: "周五傍晚一起过一遍这周值得长期记住的事，确认后由你写进 Memory",
-        prompt:
-          "建一个定时任务：每周五傍晚在这个会话里和我过一遍这周值得长期记住的事。" +
-          "先看已有记忆索引避免重复，再逐条问我该记什么、要不要改已有的，我确认后你写进 Memory。",
+      publishApp: {
+        label: "发布应用",
+        desc: "选择一个已有的工作台应用，让 Agent 提交到公开的应用仓库和插件索引，供其他人安装",
+        promptFor: (appTitle: string, agentId: string, workbenchId: string): string =>
+          `把应用「${appTitle}」（Agent \`${agentId}\` 下的工作台 \`${workbenchId}\`）打包成插件公开发布。按各仓库自己的贡献说明提交两个 Pull Request：一个提交到应用仓库 https://github.com/Prism-Shadow/penguin-harness-apps 加入该应用，一个提交到插件索引 https://github.com/Prism-Shadow/penguin-harness-plugins 登记它。索引条目要指向已经发布、可以下载的安装包；如果应用仓库还没有发布它，就把索引的 Pull Request 开成草稿，并写明它在等什么。公开的内容里不要带个人数据或密钥；拿不准能不能公开的内容，以及许可证这类要由我决定的事，先问我。完成后把两个 Pull Request 的链接发给我。`,
       },
     },
     sessionList: "Session",
@@ -5195,11 +5091,11 @@ Benchmark：
       input_subagent: "交流",
     } as Record<string, string>,
     workRunning: "运行中",
-    workDone: "已完成",
+    workDone: "运行完毕",
     workFailed: "运行失败",
     workStopped: "已停止",
     workRetryStep: (n: number) => `第 ${n} 次重试`,
-    workElapsed: "总耗时",
+    workElapsed: "活动用时",
     workGroupSteps: (n: number) => `${n} 步`,
     approvalWaiting: "待审批",
     copyCode: "复制代码",
@@ -5794,11 +5690,15 @@ Benchmark：
 
   /** Subagents side panel: call-graph of the latest Task + the selected child conversation. */
   subagentPanel: {
-    page: (n: number) => `第 ${n} 页`,
+    page: (n: number) => `第 ${n} 轮`,
     previousTurn: "上一轮",
     nextTurn: "下一轮",
     latestTurn: "最新一轮",
     topologyLabel: "调用关系",
+    zoom: "缩放",
+    zoomIn: "放大",
+    zoomOut: "缩小",
+    zoomFit: "适应窗口",
     mainSessionNote: "主会话请在对话区查看",
     empty: "这个会话还没有子智能体",
     nodeRunning: "运行中",

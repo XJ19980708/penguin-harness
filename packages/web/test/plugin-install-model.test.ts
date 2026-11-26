@@ -3,16 +3,19 @@
  * A plugin's one install control and its flow: the server first, then the Agents.
  *
  * - Given a server install under way, the card's install control says the step it is at, in its
- *   one-line words — checking, downloading with its percent, installing, loading — never a word
- *   that says nothing; the flow says the step whole.
+ *   one-line words — looking up, downloading with its percent, installing, starting — over the
+ *   install's staged bar; the flow says the step as a sentence under the same bar.
  * - Given a plugin not on the server whose offline archive carries Agent content, an admin's
- *   Install opens the flow on step 1 of 2: it says what installing on the server does, and its
- *   button hands the install to the page; while it runs the step shows its words and a bar; a
- *   failure stays on the step with the next steps (Plugin Sources, a zip import, dismiss).
- * - Given the same plugin, a member's flow ends at step 1: it asks an admin and says it did.
- * - Given a plugin on the server, the flow opens on step 2 of 2, the Agents, saying that
- *   uninstalling from the server uninstalls from every Agent; Install on an Agent hands it to the
- *   page. Uninstalling from the server is the detail's, an admin's.
+ *   Install opens the flow with no bar: it says what installing on the server does, and its
+ *   button hands the install to the page; while it runs the flow shows the staged bar and the
+ *   step's sentence, and says the install carries on if the sheet is closed; a failure stops the
+ *   bar where the server's reports stood, with the reason, Try again and the next steps (Plugin
+ *   Sources, a zip import, dismiss).
+ * - Given the install this sheet ran is complete, the flow hands over to the Agents with a way
+ *   to choose later, and once one is added says the plugin is ready and who has it.
+ * - Members can request an Agent package or an unread release, from the card or its detail.
+ *   A request never runs the server install or opens the Agent chooser.
+ * - A prepared plugin opens at agent selection. Only the chosen copy is added or removed.
  * - Given a module the build ships that another Project's shared table lists, the detail's
  *   Disable server module is held and described by the shared tag and its hint.
  */
@@ -99,11 +102,16 @@ const props = (over: Partial<PluginCardProps> = {}): PluginCardProps => ({
 const show = (p: PluginCardProps) => mount(h(LocaleProvider, null, h(PluginCard, p)));
 const buttonNamed = (name: string) =>
   [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name);
-const buttonWithText = (text: string) =>
-  [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const buttonWithText = (text: string, scope: ParentNode = document) =>
+  [...scope.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 /** The market card's install control: its words, then the card's title. */
 const installControl = (label: string) => buttonNamed(`${label} · computer-use`);
 const dialog = () => document.querySelector('[role="dialog"]');
+/** The staged bar's segments under `scope`, each as `stage:state`. */
+const stagesOf = (scope: ParentNode) =>
+  [...scope.querySelectorAll("[data-stage]")].map(
+    (segment) => `${segment.getAttribute("data-stage")}:${segment.getAttribute("data-state")}`,
+  );
 
 describe("the install control under way", () => {
   it("says each step the server install reaches", async () => {
@@ -116,39 +124,83 @@ describe("the install control under way", () => {
     for (const [step, label] of steps) {
       const page = await show(props({ busy: true, ...step }));
       expect(installControl(label), label).toBeDefined();
+      // The same staged bar the flow draws, at the control's size.
+      expect(installControl(label)!.querySelector('[role="progressbar"]'), label).not.toBeNull();
       await page.unmount();
     }
   });
 });
 
 describe("the flow of a plugin not on the server", () => {
-  it("opens an admin's on step 1 of 2, and hands the server install to the page", async () => {
+  it("explains the shared server copy before starting an install", async () => {
     const onInstallServer = vi.fn();
     await show(props({ onInstallServer }));
     await click(installControl(en.skills.install)!);
-    expect(dialog()!.textContent).toContain("1/2");
-    expect(dialog()!.textContent).toContain(en.plugins.applyConfirmInstallBody("computer-use"));
-    await click(buttonWithText(words.installServer)!);
+    expect(dialog()!.querySelector('[role="progressbar"]')).toBeNull();
+    expect(dialog()!.textContent).toMatch(/all projects on this server/i);
+    expect(dialog()!.textContent).toContain(words.prepareForAgents);
+    await click(buttonWithText(en.skills.install, dialog()!)!);
     expect(onInstallServer).toHaveBeenCalledOnce();
   });
 
-  it("shows the step's words while it runs, and a failure with its next steps", async () => {
+  it("distinguishes a confirmed server-only package from a listing with unknown contents", async () => {
+    for (const known of [true, false]) {
+      const { offline: _offline, ...published } = ENTRY;
+      const entry = known
+        ? { ...published, offline: { version: ENTRY.version, library: false, modules: true } }
+        : published;
+      const row = { ...marketRow, module: { ...marketRow.module!, entry } };
+      const page = await show(props({ row }));
+      await click(installControl(en.skills.install)!);
+      expect(dialog()!.textContent).toMatch(/all projects on this server/i);
+      expect(dialog()!.textContent).toContain(known ? words.prepareService : words.preparePackage);
+      expect(dialog()!.querySelector("input[type=radio]")).toBeNull();
+      await page.unmount();
+    }
+  });
+
+  it("shows the step's sentence under the staged bar while it runs, and a failure with its next steps", async () => {
     const running = await show(props({ busy: true, stage: { stage: "checking" } }));
     await click(installControl(words.stepShort.checking)!);
-    expect(dialog()!.querySelector('[role="status"]')?.textContent).toContain(words.checking);
+    const status = dialog()!.querySelector('[role="status"]')!;
+    expect(status.textContent).toContain(words.checking);
+    expect(stagesOf(status)).toEqual([
+      "check:running",
+      "fetch:pending",
+      "start:pending",
+      "agents:pending",
+    ]);
+    expect(dialog()!.textContent).toContain(words.noCancel);
+    expect(buttonWithText(words.background, dialog()!)).toBeDefined();
     await running.unmount();
 
+    const reason = "@penguinharness/computer-use is not published on registry.npmjs.org yet.";
+    const onInstallServer = vi.fn();
     const p = props({
-      failure: "@penguinharness/computer-use is not published on registry.npmjs.org yet.",
+      failure: {
+        failure: { text: reason, report: null },
+        stage: { stage: "installing", source: "channel" },
+        progress: { received: 60, total: 100 },
+      },
+      onInstallServer,
       onOpenSources: vi.fn(),
       onImportFile: vi.fn(),
       onDismissFailure: vi.fn(),
     });
     await show(p);
     await click(installControl(en.skills.install)!);
-    expect(dialog()!.querySelector('[data-testid="install-failure"]')?.textContent).toContain(
-      words.failedNote("@penguinharness/computer-use is not published on registry.npmjs.org yet."),
-    );
+    const failure = dialog()!.querySelector('[data-testid="install-failure"]')!;
+    expect(failure.textContent).toContain(words.failedTitle("computer-use"));
+    expect(failure.textContent).toContain(reason);
+    // The bar stops in the download, where the server's last report stood.
+    expect(stagesOf(dialog()!)).toEqual([
+      "check:done",
+      "fetch:stopped",
+      "start:pending",
+      "agents:pending",
+    ]);
+    await click(buttonWithText(en.common.retry, dialog()!)!);
+    expect(onInstallServer).toHaveBeenCalledOnce();
     await click(buttonWithText(words.sourcesSettings)!);
     await click(buttonWithText(words.importFromFile)!);
     await click(buttonWithText(words.dismiss)!);
@@ -157,26 +209,75 @@ describe("the flow of a plugin not on the server", () => {
     expect(p.onDismissFailure).toHaveBeenCalledOnce();
   });
 
-  it("ends a member's at step 1: it asks an admin, and says it did", async () => {
-    const onAskAdmin = vi.fn(async () => undefined);
-    await show(props({ isAdmin: false, onAskAdmin }));
+  it.each(["archive", "published card", "published detail"])(
+    "lets a member request a package from its %s",
+    async (entryPoint) => {
+      const onAskAdmin = vi.fn(async () => undefined);
+      const onInstallServer = vi.fn();
+      const { offline: _offline, ...published } = ENTRY;
+      const row =
+        entryPoint === "archive"
+          ? marketRow
+          : { ...marketRow, module: { ...marketRow.module!, entry: published } };
+      await show(props({ row, isAdmin: false, onAskAdmin, onInstallServer }));
+      if (entryPoint === "published detail") {
+        await click(document.querySelector<HTMLElement>(".showcase-card-open")!);
+        await click(buttonNamed(`${words.askAdmin} computer-use`)!);
+      } else {
+        await click(installControl(en.skills.install)!);
+      }
+      const flow = [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
+      expect(flow.textContent).toContain(words.askBody);
+      expect(buttonWithText(words.installServer, flow)).toBeUndefined();
+      expect(buttonWithText(words.uninstallServer, flow)).toBeUndefined();
+      await click(buttonWithText(words.askAdmin, flow)!);
+      expect(onAskAdmin).toHaveBeenCalledOnce();
+      expect(onInstallServer).not.toHaveBeenCalled();
+      expect(flow.textContent).toContain(words.asked);
+      expect(flow.querySelector("[type=radio]")).toBeNull();
+    },
+  );
+});
+
+describe("the install this sheet ran, once the server has the plugin", () => {
+  it("hands over to the Agents, then says the plugin is ready and who has it", async () => {
+    const before = props({ onInstallServer: vi.fn() });
+    const page = await show(before);
     await click(installControl(en.skills.install)!);
-    expect(dialog()!.textContent).toContain(words.askBody);
-    expect(buttonWithText(words.installServer)).toBeUndefined();
-    await click(buttonWithText(words.askAdmin)!);
-    expect(onAskAdmin).toHaveBeenCalledOnce();
-    expect(dialog()!.textContent).toContain(words.asked);
+    // The server's answer lands: the same card now carries the library plugin.
+    const after = {
+      ...before,
+      row: installedRow,
+      status: "installed" as const,
+      usage: { usedBy: [], behind: [] },
+    };
+    await page.rerender(h(LocaleProvider, null, h(PluginCard, after)));
+    expect(dialog()!.textContent).toContain(words.chooseAfterInstall);
+    expect(stagesOf(dialog()!)).toEqual([
+      "check:done",
+      "fetch:done",
+      "start:done",
+      "agents:waiting",
+    ]);
+    expect(buttonWithText(words.chooseLater, dialog()!)).toBeDefined();
+    await click(buttonNamed(words.addToAgent("helper"))!);
+    expect(dialog()!.textContent).toContain(words.doneTitle("computer-use"));
+    expect(dialog()!.textContent).toContain(words.doneAgents("helper"));
+    expect(dialog()!.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe(
+      "100",
+    );
   });
 });
 
 describe("a plugin on the server", () => {
-  it("opens the flow on its Agents, step 2 of 2", async () => {
+  it("opens on its agents and only adds the selected copy", async () => {
     const p = props({ row: installedRow, status: "installed", usage: { usedBy: [], behind: [] } });
     await show(p);
     await click(installControl(en.skills.install)!);
-    expect(dialog()!.textContent).toContain("2/2");
-    expect(dialog()!.textContent).toContain(words.onServer);
-    await click(buttonNamed(`${en.skills.install} helper`)!);
+    expect(dialog()!.textContent).toContain(words.chooseAgentHelp);
+    expect(dialog()!.querySelector('[role="progressbar"]')).toBeNull();
+    expect(dialog()!.querySelector('input[value="helper"]:checked')).not.toBeNull();
+    await click(buttonNamed(words.addToAgent("helper"))!);
     expect(p.onToggleInstall).toHaveBeenCalledWith("helper", LIBRARY, true);
   });
 
@@ -197,7 +298,7 @@ describe("a plugin on the server", () => {
       expect(buttonWithText(words.uninstallServer)).toBeDefined();
       expect(onServerUninstall).not.toHaveBeenCalled();
       await click(buttonWithText(words.toAgents)!);
-      expect(buttonNamed(`${en.skills.install} helper`)).toBeDefined();
+      expect(buttonNamed(words.addToAgent("helper"))).toBeDefined();
       expect(p.onToggleInstall).not.toHaveBeenCalled();
       await click(buttonWithText(words.backToServer)!);
       await click(buttonWithText(words.uninstallServer)!);
@@ -216,6 +317,44 @@ describe("a plugin on the server", () => {
     await click(installControl(en.skills.install)!);
     await click(buttonWithText(words.backToServer)!);
     expect(buttonWithText(words.uninstallServer)).toBeUndefined();
+  });
+});
+
+describe("a shipped Skill with a Project server module", () => {
+  const row = (state: NonNullable<PluginRow["module"]>["state"]): PluginRow => ({
+    ...installedRow,
+    library: { ...LIBRARY, source: "builtin", modules: true },
+    module: { ...installedRow.module!, shipped: true, state },
+  });
+  it("offers an admin a single server install before selecting Agents", async () => {
+    const apply = vi.fn();
+    await show(
+      props({
+        row: row("none"),
+        onInstallServer: apply,
+        usage: { usedBy: ["helper"], behind: [] },
+      }),
+    );
+    await click(installControl(en.skills.install)!);
+    expect(dialog()!.querySelector('[role="progressbar"]')).toBeNull();
+    await click(buttonWithText(words.enableNow, dialog()!)!);
+    expect(apply).toHaveBeenCalledOnce();
+  });
+  it("keeps the member's Agent install and shows that the Project module is off", async () => {
+    await show(props({ row: row("none"), isAdmin: false }));
+    await click(installControl(en.skills.install)!);
+    expect(dialog()!.textContent).toContain(words.projectServiceOff);
+    expect(buttonNamed(words.addToAgent("helper"))).toBeDefined();
+    await click(buttonWithText(words.backToServer)!);
+    expect(buttonWithText(words.enableModule)).toBeUndefined();
+  });
+  it("shows a module-loading failure even when the package already carries a Skill", async () => {
+    const failed = row("failed");
+    failed.module!.error = "The module did not load.";
+    await show(props({ row: failed, status: "failed" }));
+    await click(installControl(en.plugins.status.failed)!);
+    expect(dialog()!.textContent).toContain("The module did not load.");
+    expect(dialog()!.querySelector('[role="progressbar"]')).toBeNull();
   });
 });
 

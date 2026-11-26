@@ -56,6 +56,8 @@ export { subscribeDock } from "./dock-state";
 
 export { isDockVisible } from "./dock-state";
 
+export { isNarrow } from "./dock-state";
+
 export { toggleDock } from "./dock-state";
 
 export type { DockPosition } from "./dock-state";
@@ -73,4 +75,4 @@ export { subscribeLauncherHidden } from "./dock-launcher-state";
 export { writeLauncherHidden } from "./dock-launcher-state";
 
 export { setDockScope } from "./dock-state";
-export { measureComposer } from "./composer-height";
+export { measureComposer, measureMergedComposer } from "./composer-height";

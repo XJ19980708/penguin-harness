@@ -111,6 +111,7 @@ export function SettingsDialog({
   onClose,
   section,
   pluginFocus,
+  pluginMachine = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -118,6 +119,8 @@ export function SettingsDialog({
   section?: SettingsSectionKey;
   /** On the Plugins page: the card an opening scrolls to (e.g. `sandbox`). */
   pluginFocus?: string;
+  /** On the Plugins and Sandbox pages: the machine they open on (null, the default: this server). */
+  pluginMachine?: string | null;
 }) {
   // uploadLimits feeds the Upload limits page's "?" (sectionInfo below); the rest pick pages.
   const { user, desktopMode, sessionVia, uploadLimits } = useAuth();
@@ -276,7 +279,7 @@ export function SettingsDialog({
         onSelect={goTo}
       >
         {current === "profile" && <ProfileSection />}
-        {current === "general" && <GeneralSection onOpenGuide={requestClose} />}
+        {current === "general" && <GeneralSection />}
         {current === "appearance" && <AppearanceSection />}
         {current === "shortcuts" && <ShortcutsSection />}
         {current === "archived" && <ArchivedSessionsSection />}
@@ -287,10 +290,14 @@ export function SettingsDialog({
         {current === "company" && <CompanySection />}
         {current === "agentApi" && <AgentApiSection />}
         {current === "plugins" && (
-          <PluginsSection host="sources" {...(focus !== undefined ? { focus } : {})} />
+          <PluginsSection
+            host="sources"
+            {...(focus !== undefined ? { focus } : {})}
+            machine={pluginMachine}
+          />
         )}
         {current === "moduleRequests" && <ModuleRequestsPage />}
-        {current === "sandbox" && <PluginsSection host="sandbox" />}
+        {current === "sandbox" && <PluginsSection host="sandbox" machine={pluginMachine} />}
         {current === "users" && <AdminUsersSection />}
         {ContributedBody !== undefined && (
           <ContributedBody openPage={(key) => goTo(key as SettingsSectionKey)} />

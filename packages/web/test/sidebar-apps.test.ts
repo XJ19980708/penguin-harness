@@ -6,6 +6,11 @@ import type { WorkbenchInfo } from "@prismshadow/penguin-server/api";
 import * as api from "../src/api/endpoints";
 import { AppCenterPage } from "../src/features/app-center/app-center-page";
 import { WorkspaceWindows, pageAction } from "./helpers/workspace-windows";
+import { detachDockPage, isTabShown } from "../src/features/dock";
+import { useAppDockDrop } from "../src/features/page-workspace/app-dock-drop";
+import { PAGE_DRAG_TYPE } from "../src/lib/page-layout";
+import { usePageWorkspace } from "../src/lib/page-workspace-context";
+import { dockPageKey, sessionAppPair } from "../src/lib/session-app-dock";
 import { useRestoreApp } from "../src/lib/running-apps";
 import { shortcutOfWorkbench } from "../src/lib/workbench-shortcut";
 import { locatedAppKey } from "../src/lib/app-center-path";
@@ -98,6 +103,23 @@ function Conversation({ agentId, machineId }: { agentId: string; machineId: stri
 }
 const HERE = "/chat/here";
 
+/** The page area's drop target, reduced to the drag it tracks and the drop it performs. */
+function DropTarget() {
+  const workspace = usePageWorkspace()!;
+  const { draggingId } = useAppDockDrop();
+  const pair = sessionAppPair(workspace.layout);
+  return h(
+    "button",
+    {
+      type: "button",
+      "data-dragging": draggingId,
+      onClick: () => pair && workspace.dockRunningApp(pair.session, pair.app),
+    },
+    "Drop on its conversation",
+  );
+}
+const dragging = () => button("Drop on its conversation").dataset.dragging;
+
 async function open(
   workbenches: WorkbenchInfo[],
   options: { second?: WorkbenchInfo[]; at?: string; admin?: boolean } = {},
@@ -115,7 +137,9 @@ async function open(
     at: options.at ?? HERE,
     pages: SYSTEM_APP_PAGES,
     extra: [
-      ...SYSTEM_APP_PAGES.filter((p) => p.app || p.key === "benchmark-detail").map((p) => ({
+      ...SYSTEM_APP_PAGES.filter(
+        (p) => p.app || p.key === "benchmark" || p.key === "benchmark-detail",
+      ).map((p) => ({
         path: p.path,
         element: h("p", null, p.key),
       })),
@@ -128,7 +152,7 @@ async function open(
     ],
     // Beside every page, as the shell mounts them: the windows' layer and the sidebar.
     layers: [
-      h(ThemeProvider, null, h(WorkspaceWindows)),
+      h(ThemeProvider, null, h(WorkspaceWindows, null, h(DropTarget))),
       h(SwitchAgent),
       h(Launchers, { items: workbenches }),
     ],
@@ -294,11 +318,15 @@ it("keeps the open app when changing Agents and leaves the next Agent's unopened
   await openMenu(key("board"));
   expect(menuLabels()).toEqual([
     en.pageWorkspace.restore,
-    en.pageWorkspace.right,
     en.pageWorkspace.separate,
     en.appCenter.windowFullScreen,
     en.common.close,
+    // The pane draws nothing above the app, so the row's menu manages the workbench too.
+    en.workbenches.reload,
+    en.workbenches.historyAction,
+    en.workbenches.exportWorkbench,
     en.sidebarApps.viewInSettings,
+    en.workbenches.removeWorkbench,
   ]);
 });
 
@@ -375,22 +403,24 @@ it("switches subpages in a multi-page workbench", async () => {
 it("lists each opened native app once in Apps and restores its last address", async () => {
   const { router } = await open([], { at: "/apps" });
   expect(group()).toBeNull();
-  for (const name of ["models", "plugins", "machines", "usage", "benchmark"]) {
+  for (const name of ["models", "plugins", "machines", "usage"]) {
     await run(() => router.navigate("/" + name));
     expect(
       group()?.querySelector(`[data-app-row="system_agent/${name}"]`)?.getAttribute("aria-current"),
     ).toBe("page");
   }
   await run(() => router.navigate("/benchmark/sample?agentId=helper"));
-  const app = "system_agent/benchmark";
+  expect(row("system_agent/benchmark")).toBeNull();
+  await run(() => router.navigate("/plugins?tab=installed"));
+  const app = "system_agent/plugins";
   expect(group()?.querySelectorAll(`[data-app-row="${app}"]`)).toHaveLength(1);
   await openMenu(app);
   await click(menuItem(en.appCenter.windowMinimize));
-  expect(whereIs(router)).not.toContain("/benchmark");
+  expect(whereIs(router)).not.toContain("/plugins");
   expect(row(app)?.getAttribute("aria-current")).toBeNull();
   await openMenu(app);
   await click(menuItem(en.pageWorkspace.restore));
-  expect(whereIs(router)).toBe("/benchmark/sample?agentId=helper");
+  expect(whereIs(router)).toBe("/plugins?tab=installed");
   await openMenu(app);
   await click(menuItem(en.common.close));
   expect(row(app)).toBeNull();
@@ -404,4 +434,85 @@ it("limits native Apps rows to the viewer's released pages even on direct naviga
   await run(() => router.navigate("/models"));
   expect(row("system_agent/models")).not.toBeNull();
   expect(row("system_agent/machines")).toBeNull();
+});
+
+it("jumps to the hosting conversation's docked view when clicking a sidebar tab opened beside a session", async () => {
+  const { router } = await open([workbench("board"), workbench("notes")]);
+  await run(() => router.navigate("/apps?beside=here&fromCatalog=1"));
+  await until(() => document.querySelector(`li[data-app="${key("board")}"] > button`) !== null);
+  await click(
+    document.querySelector<HTMLButtonElement>(`li[data-app="${key("board")}"] > button`)!,
+  );
+  const dockedBoard = `/apps?app=${encodeURIComponent(key("board"))}&beside=here&fromCatalog=1`;
+  await until(() => frameOf("Board") !== null);
+  const frame = frameOf("Board")!;
+
+  // Clicking the active sidebar tab while already in the session keeps the docked view.
+  await click(row(key("board"))!);
+  expect(whereIs(router)).toBe(dockedBoard);
+  expect(frameOf("Board")).toBe(frame);
+
+  // Switching to another conversation and clicking the sidebar tab jumps back to the docked session view.
+  await run(() => router.navigate("/chat/second"));
+  expect(whereIs(router)).toBe("/chat/second");
+  await click(row(key("board"))!);
+  expect(whereIs(router)).toBe(dockedBoard);
+  expect(frameOf("Board")).toBe(frame);
+  expect(reachable(frame)).toBe(true);
+
+  // Opening a second app in the same session dock allows switching between both docked apps via sidebar tabs.
+  await run(() => router.navigate("/apps?beside=here&fromCatalog=1"));
+  await until(() => document.querySelector(`li[data-app="${key("notes")}"] > button`) !== null);
+  await click(
+    document.querySelector<HTMLButtonElement>(`li[data-app="${key("notes")}"] > button`)!,
+  );
+  const dockedNotes = `/apps?app=${encodeURIComponent(key("notes"))}&beside=here&fromCatalog=1`;
+  await until(() => frameOf("Notes") !== null);
+  await run(() => router.navigate("/chat/second"));
+  await click(row(key("board"))!);
+  expect(whereIs(router)).toBe(dockedBoard);
+  await click(row(key("notes"))!);
+  expect(whereIs(router)).toBe(dockedNotes);
+});
+
+it("ends a drag whose row left the list before the pointer was released", async () => {
+  await open([workbench("board")]);
+  await launch(key("board"));
+  await until(() => row(key("board")) !== null);
+  const source = row(key("board"))!;
+  const data = new Map<string, string>();
+  const start = Object.assign(new Event("dragstart", { bubbles: true }), {
+    dataTransfer: {
+      effectAllowed: "",
+      setData: (type: string, value: string) => data.set(type, value),
+      getData: (type: string) => data.get(type) ?? "",
+      get types() {
+        return [...data.keys()];
+      },
+    },
+  });
+  await run(() => source.dispatchEvent(start));
+  expect(data.get(PAGE_DRAG_TYPE)).toBe("app:" + key("board"));
+  expect(dragging()).toBe("app:" + key("board"));
+
+  await pageAction("Board", en.common.close);
+  expect(source.isConnected).toBe(false);
+  await run(() => source.dispatchEvent(new Event("dragend", { bubbles: true })));
+  expect(dragging()).toBe("");
+});
+
+it("brings the tab forward when an app is dropped on the conversation it is already beside", async () => {
+  const { router } = await open([workbench("board")]);
+  await run(() => router.navigate("/apps?beside=here&fromCatalog=1"));
+  await until(() => document.querySelector(`li[data-app="${key("board")}"] > button`) !== null);
+  await click(
+    document.querySelector<HTMLButtonElement>(`li[data-app="${key("board")}"] > button`)!,
+  );
+  await until(() => frameOf("Board") !== null);
+  const tab = dockPageKey("app:" + key("board"));
+  // Nothing in this harness opens the tab, as when its dock was hidden after the app docked.
+  expect(isTabShown(tab)).toBe(false);
+  await click(button("Drop on its conversation"));
+  expect(isTabShown(tab)).toBe(true);
+  detachDockPage(tab);
 });

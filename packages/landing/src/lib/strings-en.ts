@@ -56,11 +56,12 @@ export const en: Strings = {
       growth: "Vibe-Coding",
       separator: " ",
       reachLead: "to ",
-      reach: "Vibe-Evolving",
+      reach: "Vibe-Finetuning",
     },
-    subtitle: "Open Foundation for Self-Evolving Enterprise AI.",
+    subtitle: "Unified Self-Evolving Foundation for Millions of AI Apps.",
     downloadCta: "Download desktop",
     productHuntBadge: "PenguinHarness on Product Hunt",
+    watcha: "Watcha",
     watchaBadge: "PenguinHarness Watcha badge",
     cliInstall: "Command-line install",
     stats: [
@@ -71,7 +72,6 @@ export const en: Strings = {
         label: "A native agent self-evolution engine",
       },
     ],
-    supportedModelsCount: "1000+",
     supportedModelsLabel: "Supported Models",
     supportedModelsMore: "and more",
     algorithmsLabel: "RSI Algorithms",
@@ -182,13 +182,25 @@ export const en: Strings = {
   },
 
   selfImprove: {
+    workbench: {
+      title: "Self-Evolution Workbench",
+      agents: "Agent",
+      stages: ["Evaluate", "Improve", "Retest", "Next round"],
+      activeStages: ["Evaluating", "Improving", "Retesting", "Next round"],
+      tasks: [
+        { name: "Coverage Review", task: "Cross-check claims against policy terms" },
+        { name: "Service Ticket Resolution", task: "Verify and resolve pending tickets" },
+        { name: "Financial Control", task: "Reconcile accounts at close" },
+        { name: "Court Clerk Operations", task: "Verify case filings and organize records" },
+      ],
+    },
     toolkit:
       "An RSI toolkit changes your agent’s harness (its prompts and Skills) while the model stays fixed, and measures every change on a Benchmark.",
     evaluate: "Evaluate",
     optimize: "Optimize",
-    title: "A multi-agent self-evolution framework",
+    title: "Self-evolution for any agent",
     subtitle:
-      "By default the General Agent runs the optimization Skill. Each round it makes one change to the tested agent. Evaluator subagents running the evaluation Skill score the changed agent on every case of the Benchmark.",
+      "One sentence starts the loop: a Teacher Agent automatically evaluates and tunes other agents' prompts and Skills.",
     nodeOptimizer: "Optimizer",
     nodeEvaluator: "Evaluator × N",
     nodeTarget: "Tested agent",
@@ -198,24 +210,20 @@ export const en: Strings = {
     edgeImprove: "edit AGENTS.md, a Skill or config",
     noteOld: "snapshot before editing",
     noteNew: "kept only if the score is higher",
+    sampleTrends: "Evolution trends",
     trends: [
-      { label: "Score", hint: "out of 100" },
+      { label: "Accuracy", hint: "out of 100" },
       { label: "Cost", hint: "per run" },
       { label: "Duration", hint: "per run" },
     ],
-    demo: {
-      caption:
-        "Demo: a decision agent is evaluated, revises its working method once and is retested on the same model. Its score goes from 84 to 100.",
-      cost: "Six test-agent runs cost $0.0373, not counting Benchmark creation, scoring or the optimizer.",
-    },
     diagramLabel:
       "One round of self-evolution: the Optimizer runs agent-optimization and dispatches Evaluator subagents running agent-evaluation. They run the tested agent on each Benchmark case and score it. From the scores and Traces, the Optimizer edits version N into version N+1. Version N+1 is kept only if its score is higher. Version N is saved as a snapshot before it is edited.",
   },
 
   quickstart: {
-    title: "Install PenguinHarness, then pick how to start it",
+    title: "Install PenguinHarness",
     subtitle:
-      "The desktop app works as soon as it is installed. After a command-line install, open the Web UI or use it in the terminal.",
+      "The desktop app works as soon as it's installed; the command line gives the Web UI or terminal.",
     stepOne: "Step one",
     chooseInstall: "Choose an installation method",
     stepTwo: "Step two",
@@ -269,23 +277,72 @@ penguin run --message "Analyze data.csv and summarize quarterly sales"`,
   },
 
   cases: {
-    os: "Create your first self-evolving agent OS.",
-    apps: ["Document Q&A", "Investment Analyst", "Legal Assistant"],
-    title: "A2APP: one sentence and $0.10 build a legal agent app",
-    a2app:
-      "Every agent can have a workbench of its own. The agent builds it from what you ask and changes it the same way. It opens beside the chat and reloads as the agent edits it.",
+    os: "Build a self-evolving Harness OS",
     subtitle:
-      "Describe what you need in one request. PenguinHarness builds a legal agent app that takes contract uploads, identifies risks and produces review reports to download.",
-    prompt:
-      "Build a legal review agent with a simple workspace where users upload contracts, track the review, and download a report with risky clauses, explanations, and suggested revisions.",
-    caption:
-      "The app it built: upload contracts, follow each file's review and download a report of risky clauses with suggested revisions",
-    cost: "Five sample reviews cost $0.0423 in model calls.",
+      "One sentence turns an idea into an app that keeps iterating, and can be shared through the app market.",
+    workspace: {
+      title: "App Center",
+      project: "Harness OS",
+      builderLabel: "A2APP Builder",
+      generating: "Generating app…",
+      installing: "Installed in Harness OS",
+      newFolder: "New folder",
+      createWithAi: "Create with AI",
+      prompts: {
+        competitor:
+          "Build a competitor watch app: check rival sites daily and summarize what changed",
+        inventory: "Create an inventory app: scan items in and out and warn when stock runs low",
+        weekly:
+          "Build a weekly report app: read this week’s commits and tickets into a one-page report",
+        monitor: "Create a brand monitor app: follow brand keywords and alert on negative mentions",
+        quotes:
+          "Build a quote builder app: pick products and quantities and export the quote as a PDF",
+        audit: "Create a security audit app: scan dependencies on a schedule and list the fixes",
+        alerts: "Build an ops alerts app: group monitoring alerts and suggest likely causes",
+        tutor:
+          "Create a study coach app: turn missed questions into similar exercises with worked answers",
+        contracts:
+          "Build a contract ledger app: record each contract’s amount and end date and remind before renewal",
+      },
+      apps: {
+        docs: "Document Q&A",
+        investment: "Investment Analyst",
+        legal: "Legal Assistant",
+        slides: "AI Slides",
+        images: "Image Studio",
+        support: "Support",
+        expenses: "Expense log",
+        terminal: "Terminal",
+        browser: "Browser",
+        meetings: "Meeting Notes",
+        data: "Data Analyst",
+        board: "Project Board",
+        review: "Code Review",
+        mail: "Mail Assistant",
+        sales: "Sales Dashboard",
+        hiring: "Resume Screening",
+        translate: "Translator",
+        planner: "Planner",
+        competitor: "Competitor Watch",
+        inventory: "Inventory",
+        weekly: "Weekly Report",
+        monitor: "Brand Monitor",
+        quotes: "Quote Builder",
+        audit: "Security Audit",
+        alerts: "Ops Alerts",
+        tutor: "Study Coach",
+        models: "Models",
+        plugins: "Plugins",
+        machines: "Machines",
+        usage: "Cost Center",
+        contracts: "Contract Ledger",
+      },
+    },
   },
 
   pillars: {
-    title: "A minimal, file-centric agent architecture",
-    subtitle: "When an agent improves, its files change and the model does not.",
+    title: "Lean agent architecture",
+    subtitle: "When an agent improves, its files change, not the model.",
     root: "PenguinHarness",
     diagramLabel:
       "PenguinHarness branches into AMSP, the Penguin SDK and Agent State, each leading to one card below",
@@ -293,62 +350,60 @@ penguin run --message "Analyze data.csv and summarize quarterly sales"`,
       {
         concept: "AMSP",
         title: "Simplest is the best",
-        desc: "The engine streams AMSP records, the Trace stores them, the Web App renders them and the Agent API serves them to your programs, with no second format in between. Models are reached over MMSP.",
+        desc: "The engine streams AMSP records, the Trace stores them, the Web App renders them, the Agent API serves them. No second format.",
         link: "AMSP records",
       },
       {
         concept: "Penguin SDK",
         title: "Harness for building agents",
-        desc: "Every Task in PenguinHarness runs on @prismshadow/penguin-core. You can install the same package from npm. With the penguin-sdk Skill, an agent builds a standalone app on it, such as a RAG app that cites its sources.",
+        desc: "Tasks run on @prismshadow/penguin-core, also on npm. With the penguin-sdk Skill an agent builds a standalone app, such as a RAG app.",
         link: "SDK quick start",
       },
       {
         concept: "Agent State",
         title: "Harness for recursive self-improvement",
-        desc: "Its prompt, Skills and settings are files in its Agent State. Self-evolution edits these files and snapshots each version before changing it.",
+        desc: "Its prompt, Skills and settings are files in its Agent State. Self-evolution edits them and snapshots each version first.",
         link: "Configuration reference",
       },
     ],
   },
 
   compare: {
-    title: "Build enterprise-grade agents fast",
-    subtitle:
-      "An agent library runs the loop that calls the model and its tools. Around that loop you still need an interface, a record of each run, a way to score the agent and an API to call it.",
+    title: "Every piece included",
+    subtitle: "An agent library runs only the loop that calls the model and its tools.",
     library: {
       name: "Agent library",
       mode: "You build each piece",
-      note: "Write each part yourself, or wire in a separate product for it.",
+      note: "You build the interface, run records, scoring and API.",
     },
     penguin: {
       name: "PenguinHarness",
       mode: "Already built",
-      note: "A Web App, Traces, the Evaluation Center with built-in Benchmarks, self-evolution toolkits, a sandbox and the Agent API.",
+      note: "Web App, Traces, Evaluation Center with built-in Benchmarks, self-evolution toolkits, Agent API, sandbox.",
     },
   },
 
   scenarios: {
-    title: "From screening centers to factory floors",
-    subtitle:
-      "Two companies had PenguinHarness build their agents. Both now run them in production.",
+    title: "Two agents in production",
+    subtitle: "Two companies had PenguinHarness build agents that now run in production.",
     items: [
       {
         title: "Screening-report QC",
         alt: "A CT scanner room at a health screening center",
-        body: "A health-screening group used PenguinHarness to automatically build a report-QC agent and deploy it into its production environment on a local Qwen3 14B, so data never leaves the facility. A review round that took 30 minutes by hand now clears 30 reports a minute, with findings in line with medical experts and several times the review capacity.",
+        body: "A health-screening group's report-QC agent runs on a local Qwen3 14B, so data never leaves the facility. A review round that took 30 minutes by hand now clears 30 reports a minute.",
       },
       {
         title: "Production-line inspection",
         alt: "An automated semiconductor production line",
-        body: "A manufacturer used PenguinHarness to automatically build a production-line inspection agent and deploy it across multiple live lines. The agent watches equipment around the clock and tries automated recovery first when something goes wrong; after deployment, downtime fell 65% and output roughly doubled.",
+        body: "A manufacturer's inspection agent runs across multiple live lines, watching equipment around the clock. It tries automated recovery first when something goes wrong. Downtime fell 65% and output roughly doubled.",
       },
     ],
   },
 
   benchmark: {
-    title: "Accuracy on par with Claude Code and Codex, at a fraction of the cost",
+    title: "Accuracy on par with Claude Code, OpenAI Codex, at a fraction of the cost",
     subtitle:
-      "Each product runs on the model it is usually paired with, on two task suites. We compare accuracy, Tokens used and cost.",
+      "Each product runs on the model it is usually paired with; we compare accuracy, Tokens used and cost.",
     higherBetter: "higher is better",
     lowerBetter: "lower is better",
     dimScore: "Accuracy",
@@ -356,12 +411,12 @@ penguin run --message "Analyze data.csv and summarize quarterly sales"`,
     dimCost: "Cost",
     dataTitle: "Complex data analysis",
     dataDesc:
-      "Best accuracy of the three (66.67%, against 53.33% for both rivals), at 1/35 of OpenAI Codex's cost and 1/70 of Claude Code's.",
+      "Best accuracy: 66.67% against 53.33% for both rivals, at 1/35 of OpenAI Codex's cost and 1/70 of Claude Code's.",
     dataFootnote:
       "15 complex data-analysis tasks, one run each. Tokens and cost are suite totals, estimated at official pricing.",
     codeTitle: "Coding tasks",
     codeDesc:
-      "Ties OpenAI Codex on accuracy (71.25%) and trails Claude Code (86.25%) — at 1/58 and 1/39 of their cost.",
+      "Ties OpenAI Codex on accuracy (71.25%), trails Claude Code (86.25%), at 1/58 and 1/39 of their cost.",
     codeFootnote:
       "40 coding tasks, two runs each, with accuracy over all 80 outcomes. Tokens and cost are suite totals, estimated at official pricing.",
     colFramework: "Framework",
@@ -378,8 +433,7 @@ penguin run --message "Analyze data.csv and summarize quarterly sales"`,
 
   community: {
     title: "Join the community",
-    subtitle:
-      "Ask questions on Discord or in the WeChat group, or open an Issue or a PR on GitHub.",
+    subtitle: "Ask a question, or open an Issue or a PR.",
     items: {
       discord: { name: "Discord", desc: "Talk with the team and other developers." },
       x: { name: "X (Twitter)", desc: "Product updates and releases." },
@@ -389,8 +443,8 @@ penguin run --message "Analyze data.csv and summarize quarterly sales"`,
   },
 
   cta: {
-    title: "Download PenguinHarness and run your first self-evolution round",
-    subtitle: "Every version is scored and snapshotted, so a worse one rolls back in one step.",
+    title: "Run your first self-evolution round",
+    subtitle: "Every version is scored and snapshotted; a worse one rolls back in one step.",
     download: "Download the desktop app",
     quickstart: "Get started",
     docs: "Read the docs",

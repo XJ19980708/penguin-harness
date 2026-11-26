@@ -2,8 +2,10 @@
  * The sidebar Apps group lists the current Project’s open app pages in this window.
  * Opening a running row selects its workspace page. The same page owns minimize, restore and
  * close, whether it renders a native route, a contributed iframe or an Agent workbench.
+ * An Agent workbench's row also carries what manages the workbench itself (reload, version
+ * history, download, removal): the app's pane draws nothing above its content.
  */
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import {
   APP_ROW_ICON_PX,
@@ -20,11 +22,12 @@ import {
   type RowActionItem,
 } from "@prismshadow/penguin-ui";
 import { agentSettingsPath } from "../../lib/agent-location";
-import { usePageWorkspace } from "../../lib/page-workspace";
-import { layoutActions } from "../../lib/page-layout-actions";
+import { usePageWorkspace } from "../../lib/page-workspace-context";
 import { PAGE_DRAG_TYPE } from "../../lib/page-layout";
 import { S } from "../../lib/strings";
+import { useProject } from "../../state/project";
 import { TileIcon } from "../app-center";
+import { useWorkbenchActions } from "../workbenches";
 import { useSidebarApps, type SidebarAppRow } from "./use-sidebar-apps";
 
 /** Whether the group is folded, per browser: a viewer's convenience, kept through a reload. */
@@ -47,6 +50,28 @@ function writeFolded(folded: boolean): void {
   }
 }
 
+/** One workbench row's management actions and the dialogs they open, scoped to its own Agent. */
+function WorkbenchRowActions({
+  row,
+  children,
+}: {
+  row: SidebarAppRow;
+  children: (manage: RowActionItem[]) => ReactNode;
+}) {
+  const projectId = useProject().currentProject?.projectId ?? null;
+  const { actions, modals } = useWorkbenchActions({
+    projectId,
+    agentId: row.agentId,
+    machineId: row.machineId,
+  });
+  return (
+    <>
+      {children(actions({ id: row.workbenchId }, true))}
+      {modals}
+    </>
+  );
+}
+
 export function MainSidebarApps({ onNavigate }: { onNavigate?: () => void }) {
   const workspace = usePageWorkspace();
   const { rows } = useSidebarApps(workspace?.layout.pages);
@@ -57,16 +82,12 @@ export function MainSidebarApps({ onNavigate }: { onNavigate?: () => void }) {
   const [sorting, setSorting] = useState(false);
   const [sort, setSort] = useState<"default" | "name" | "recent">("default");
   const list = useRef<HTMLUListElement>(null);
+  const activeId = workspace?.current?.id;
+  const activeAppKey = rows.find((row) => row.page.id === activeId)?.key;
   useLayoutEffect(() => {
-    const box = list.current;
-    const active = box?.querySelector('[aria-current="page"]');
-    if (!box || !active || !box.clientHeight || box.scrollHeight <= box.clientHeight) return;
-    // Reveal an app selected through another entry without moving the sidebar's other groups.
-    const bounds = box.getBoundingClientRect();
-    const item = active.getBoundingClientRect();
-    if (item.top < bounds.top) box.scrollTop += item.top - bounds.top;
-    else if (item.bottom > bounds.bottom) box.scrollTop += item.bottom - bounds.bottom;
-  }, [workspace?.current?.id, rows.length, folded, searching, sort]);
+    // Reveal a newly selected app in the sidebar, including when it opens from the App Center.
+    list.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [activeAppKey]);
   if (!workspace || rows.length === 0) return null;
   const visible = rows.filter((row) =>
     row.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
@@ -88,10 +109,10 @@ export function MainSidebarApps({ onNavigate }: { onNavigate?: () => void }) {
     onNavigate?.();
   };
   const open = (row: SidebarAppRow) => {
-    workspace.focus(row.page);
+    workspace.openPage(row.page);
     onNavigate?.();
   };
-  const menuOf = (row: SidebarAppRow): RowActionItem[] => {
+  const menuOf = (row: SidebarAppRow, manage: readonly RowActionItem[]): RowActionItem[] => {
     const page = row.page;
     const act = (fn: () => void) => () => {
       fn();
@@ -111,7 +132,12 @@ export function MainSidebarApps({ onNavigate }: { onNavigate?: () => void }) {
             glyph: ICONS.appWindow,
             onSelect: () => open(row),
           },
-      ...layoutActions(workspace, page, onNavigate),
+      {
+        id: "separate",
+        label: S.pageWorkspace.separate,
+        glyph: ICONS.externalLink,
+        onSelect: act(() => workspace.separate(page)),
+      },
       {
         id: "fullscreen",
         label: S.appCenter.windowFullScreen,
@@ -144,17 +170,26 @@ export function MainSidebarApps({ onNavigate }: { onNavigate?: () => void }) {
           onSelect: () => workspace.reorder(next.page.id, page.id),
         });
     }
-    if (!row.system)
-      actions.push({
-        id: "settings",
-        label: S.sidebarApps.viewInSettings,
-        glyph: ICONS.gear,
-        onSelect: () => go(agentSettingsPath(row.agentId, row.machineId, "workbenches")),
-      });
+    if (!row.system) {
+      // The workbench's own group, ruled off from the window's; removal stays last.
+      const remove = manage.find((item) => item.danger === true);
+      const group: RowActionItem[] = [
+        ...manage.filter((item) => item !== remove),
+        {
+          id: "settings",
+          label: S.sidebarApps.viewInSettings,
+          glyph: ICONS.gear,
+          onSelect: () => go(agentSettingsPath(row.agentId, row.machineId, "workbenches")),
+        },
+        ...(remove ? [remove] : []),
+      ];
+      group[0] = { ...group[0]!, separated: true };
+      actions.push(...group);
+    }
     return actions;
   };
   return (
-    <nav aria-label={S.sidebarApps.title} className="pt-2.5">
+    <nav aria-label={S.sidebarApps.title}>
       <SidebarListHeader
         label={S.sidebarApps.title}
         searching={searching}
@@ -225,60 +260,66 @@ export function MainSidebarApps({ onNavigate }: { onNavigate?: () => void }) {
         {visible.length === 0 && (
           <p className="px-2.5 pt-2 text-xs text-fg-muted">{S.sidebarApps.noMatches}</p>
         )}
-        <ul
-          ref={list}
-          aria-label={S.sidebarApps.title}
-          className="max-h-[min(8rem,18dvh)] space-y-px overflow-y-auto md:max-h-[min(12rem,25dvh)]"
-        >
+        <ul ref={list} aria-label={S.sidebarApps.title} className="space-y-px pt-0.5">
           {visible.map((row) => {
-            const actions = menuOf(row);
-            const state = S.appCenter.running;
-            const name = S.sidebarApps.rowName(row.title, row.agentName, state);
-            return (
-              <AppRow
-                key={row.key}
-                appKey={row.key}
-                drag={{
-                  draggable: true,
-                  onDragStart(event) {
-                    event.dataTransfer.setData(PAGE_DRAG_TYPE, row.page.id);
-                    event.dataTransfer.effectAllowed = "move";
-                  },
-                  onDragOver(event) {
-                    if (sort === "default" && event.dataTransfer.types.includes(PAGE_DRAG_TYPE))
-                      event.preventDefault();
-                  },
-                  onDrop(event) {
-                    const id = event.dataTransfer.getData(PAGE_DRAG_TYPE);
-                    if (sort === "default" && rows.some((item) => item.page.id === id)) {
-                      event.preventDefault();
-                      workspace.reorder(id, row.page.id);
-                    }
-                  },
-                }}
-                icon={
-                  <TileIcon
-                    shortcut={{
-                      workbenchId: row.workbenchId,
-                      ...(row.system && { system: row.system }),
-                      ...(row.icon !== null ? { icon: row.icon } : {}),
-                    }}
-                    title={row.title}
-                    size={APP_ROW_ICON_PX}
-                  />
-                }
-                name={row.title}
-                {...(name !== row.title ? { label: name, hint: name } : {})}
-                active={workspace.current?.id === row.page.id}
-                running
-                build={row.build}
-                menuActions={actions}
-                windowActions={actions.filter(
-                  (item) => item.id === "fullscreen" || item.id === "close",
-                )}
-                moreLabel={S.chat.moreActions}
-                onOpen={() => open(row)}
-              />
+            const render = (manage: readonly RowActionItem[]) => {
+              const actions = menuOf(row, manage);
+              const state = S.appCenter.running;
+              const name = S.sidebarApps.rowName(row.title, row.agentName, state);
+              return (
+                <AppRow
+                  key={row.key}
+                  appKey={row.key}
+                  drag={{
+                    draggable: true,
+                    onDragStart(event) {
+                      event.dataTransfer.setData(PAGE_DRAG_TYPE, row.page.id);
+                      event.dataTransfer.effectAllowed = "move";
+                    },
+                    onDragOver(event) {
+                      if (sort === "default" && event.dataTransfer.types.includes(PAGE_DRAG_TYPE))
+                        event.preventDefault();
+                    },
+                    onDrop(event) {
+                      const id = event.dataTransfer.getData(PAGE_DRAG_TYPE);
+                      if (sort === "default" && rows.some((item) => item.page.id === id)) {
+                        event.preventDefault();
+                        workspace.reorder(id, row.page.id);
+                      }
+                    },
+                  }}
+                  icon={
+                    <TileIcon
+                      shortcut={{
+                        workbenchId: row.workbenchId,
+                        ...(row.system && { system: row.system }),
+                        ...(row.icon !== null ? { icon: row.icon } : {}),
+                      }}
+                      title={row.title}
+                      size={APP_ROW_ICON_PX}
+                    />
+                  }
+                  name={row.title}
+                  {...(name !== row.title ? { label: name, hint: name } : {})}
+                  active={activeAppKey === row.key}
+                  running
+                  build={row.build}
+                  menuActions={actions}
+                  windowActions={actions.filter(
+                    (item) => item.id === "fullscreen" || item.id === "close",
+                  )}
+                  moreLabel={S.chat.moreActions}
+                  onOpen={() => open(row)}
+                />
+              );
+            };
+            // A system app has no versions and is never removed: its row manages the window only.
+            return row.system ? (
+              render([])
+            ) : (
+              <WorkbenchRowActions key={row.key} row={row}>
+                {render}
+              </WorkbenchRowActions>
             );
           })}
         </ul>

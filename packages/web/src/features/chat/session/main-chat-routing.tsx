@@ -15,7 +15,7 @@ import { machineForSession } from "../../../lib/session-machines";
 import { useMachineModels } from "../../../lib/machine-models";
 import { setDockConversation, dockVersion, openPanel, panelDock, subscribeDock } from "../../dock";
 import { terminalApiSupported, subscribeTerminals } from "../../terminal";
-import { usePageWorkspace } from "../../../lib/page-workspace";
+import { usePageWorkspace } from "../../../lib/page-workspace-context";
 import { sessionAppPair } from "../../../lib/session-app-dock";
 import type { useMainChatInputs } from "./main-chat-inputs";
 
@@ -233,6 +233,7 @@ export function useMainChatRouting(scope: ReturnType<typeof useMainChatInputs>) 
   useEffect(() => {
     if (draft || !paneFocused) return;
     setDockConversation({
+      projectId: selected?.projectId,
       sessionId: selected?.sessionId ?? null,
       workspace: selected?.workspace ?? null,
       machineId:

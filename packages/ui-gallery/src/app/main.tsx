@@ -14,7 +14,8 @@
  * `open=settings` (or `settings.<page>`) asks the app for its Settings dialog through the
  * app's own request seam, which the account menu answers as soon as it mounts; `embed=1` makes
  * the app the guest of the page that frames it (guest-frame.ts); `notices=1` raises the notices a
- * conversation can carry in the demo store (mock/notices.ts).
+ * conversation can carry in the demo store (mock/notices.ts), and `as=member` signs the demo
+ * account in as a member.
  */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -27,6 +28,8 @@ import "./app.css";
 import { DEMO_TAKEN_OVER, parseFrameParams } from "./frame";
 import { installGuestFrame } from "./guest-frame";
 import { installFetchShim } from "./mock/fetch-shim";
+import { setTerminalStreamOpener } from "../../../web/src/features/terminal/terminal-stream";
+import { openDemoTerminal } from "./mock/terminal";
 import { getStore } from "./mock/store";
 import { rsiPrompt } from "./mock/rsi-transcript";
 import { installEvolutionAutoplay } from "./evolution-autoplay";
@@ -55,6 +58,7 @@ const store = getStore({
   lang: params.lang,
   signedIn: !params.signedOut,
   notices: params.notices === true,
+  member: params.member === true,
   embedded: params.embedded === true,
   freshProject: params.freshProject === true,
   evolutionDemo: params.autoplay === "evolution",
@@ -62,6 +66,7 @@ const store = getStore({
 // Each homepage frame has its own storage. A stopped run returns to a usable new chat.
 if (params.freshProject) dismissOnboarding(store.f.project.projectId);
 installFetchShim();
+setTerminalStreamOpener(openDemoTerminal);
 
 // Framed, a focus must not scroll the page around the frame: the chat composer focuses itself
 // on mount, and the browser scrolls every ancestor document to centre a newly focused element,

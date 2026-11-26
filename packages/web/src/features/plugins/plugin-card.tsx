@@ -75,7 +75,6 @@ import {
   EntityCardAction,
   ICONS,
   MetaLine,
-  Pill,
   Skeleton,
 } from "@prismshadow/penguin-ui";
 import * as api from "../../api/endpoints";
@@ -91,10 +90,12 @@ import { SkillTile } from "../skills";
 import { packageUpdate } from "./plugin-package-update";
 import { MarketPluginCard } from "./plugin-market-card";
 import type { InstallStage } from "../../api/endpoints";
+import { InstallProgress } from "./install-bar";
+import { installPlan, installStepWords } from "./install-progress";
 import {
   InstallFailureNote,
   InstallFlow,
-  installStepWords,
+  type InstallFailure,
   type ServerStep,
 } from "./plugin-install-flow";
 import { PluginCover } from "./plugin-cover";
@@ -127,8 +128,16 @@ import { PluginUpdateParts } from "./plugin-update-parts";
 import { BlankAgentDialog, BlankAgentRow, type BlankAgentSource } from "./blank-agent";
 import { toastApiError } from "../../lib/toast-api-error";
 
+/** The same target names the selected action and its confirmation. */
+function installTargetLabel(name: string, id: string | null, machine: string | null): string {
+  const label = id === null ? name : `${name} (${id})`;
+  return machine === null ? label : `${label} ${S.chat.machineTag(machine)}`;
+}
+
 /** The install control's icon: the arrow landing in its tray. */
 const INSTALL_ICON = ICONS.download;
+/** The plugin's icon in the install flow's head, in px. */
+const FLOW_ICON_PX = 44;
 
 /**
  * An Agent a library plugin can be installed on: one of this server's, or a machine's own.
@@ -243,8 +252,10 @@ export interface PluginCardProps {
   stage?: InstallStage | null;
   /** Another row's is: one at a time, so this one is held rather than queued. */
   blocked: boolean;
-  /** The last server install of this row failed: why, with what to do next. */
-  failure?: string | null;
+  /** The last server install of this row failed: why, and where it stopped. */
+  failure?: InstallFailure | null;
+  /** A server install of this row is written for another machine, which fetches it itself. */
+  remoteInstall?: boolean;
   onDismissFailure?: () => void;
   /** The failure's next steps: the Plugin Sources settings, and the zip import. */
   onOpenSources?: () => void;
@@ -285,8 +296,17 @@ export function PluginCard(props: PluginCardProps) {
   };
   // The install flow: the server first when the plugin is not there, then the Agents.
   const [installOpen, setInstallOpen] = useState(false);
+  const [selectedTargetKey, setSelectedTargetKey] = useState<string | null>(null);
   // The Create agent dialog over the flow's Agent list, opened by its first row.
   const [blankOpen, setBlankOpen] = useState(false);
+  // The targets the plugin was added to since the flow opened: what its last step reports.
+  const [addedKeys, setAddedKeys] = useState<readonly string[]>([]);
+  const closeInstall = () => {
+    setInstallOpen(false);
+    setSelectedTargetKey(null);
+    setBlankOpen(false);
+    setAddedKeys([]);
+  };
   // Agents pending an update confirmation (null = none): an update is an overwriting reinstall,
   // so it is confirmed against the list of parts it rewrites before it runs.
   const [pendingUpdate, setPendingUpdate] = useState<string[] | null>(null);
@@ -298,13 +318,27 @@ export function PluginCard(props: PluginCardProps) {
   const [pendingStdio, setPendingStdio] = useState<string | null>(null);
   // Agent whose Set up form is open (null = none).
   const [setUpAgent, setSetUpAgent] = useState<string | null>(null);
+  // Count names only for an open chooser or confirmation, not for every card in the market.
+  const duplicateNames = new Set<string>();
+  if (installOpen || pendingUpdate !== null) {
+    const seen = new Set<string>();
+    for (const { agent } of targets) {
+      const name = agentDisplayName(agent);
+      if (seen.has(name)) duplicateNames.add(name);
+      seen.add(name);
+    }
+  }
   const targetOf = (key: string) => targets.find((t) => t.key === key);
   /** An install target's name, its machine after it as the dialog lists it. */
   const nameOf = (key: string) => {
     const target = targetOf(key);
     if (target === undefined) return key;
     const name = agentDisplayName(target.agent);
-    return target.machine === null ? name : `${name} ${S.chat.machineTag(target.machine.label)}`;
+    return installTargetLabel(
+      name,
+      duplicateNames.has(name) ? target.agent.agentId : null,
+      target.machine?.label ?? null,
+    );
   };
   /** Where an install on these targets runs commands: the one machine they share, or this server. */
   const machineOf = (keys: readonly string[]): string | undefined => {
@@ -320,6 +354,10 @@ export function PluginCard(props: PluginCardProps) {
   const title = rowTitle(row, locale);
   const behind = usage?.behind ?? [];
   const currentId = props.currentAgentId;
+  const selectedTarget =
+    targets.find((target) => target.key === selectedTargetKey) ??
+    targets.find((target) => target.key === currentId) ??
+    targets[0];
   const onAgent =
     currentId !== undefined &&
     plugin !== undefined &&
@@ -338,19 +376,61 @@ export function PluginCard(props: PluginCardProps) {
     plugin === undefined && !builtIn && row.module?.entry?.offline?.library === true;
   /** It has something for Agents: two steps; a plugin of server modules alone has one. */
   const agentContent = (plugin !== undefined && agentInstallable(plugin)) || preServerAgent;
+  const contentsKnown = plugin !== undefined || builtIn || row.module?.entry?.offline !== undefined;
+  // An Agent can already have a shipped Skill while its Project has yet to list the module.
+  const shippedHybrid = plugin?.modules === true && row.module?.shipped === true;
   /** The flow's server step, for this plugin and this reader. */
-  const serverStep: ServerStep =
-    plugin !== undefined || onServer || (builtIn && row.module?.state !== "none")
-      ? "done"
-      : builtIn
-        ? props.isAdmin
-          ? "enable"
-          : "held"
-        : props.isAdmin
-          ? "install"
-          : agentContent
-            ? "ask"
-            : "held";
+  function installServerStep(): ServerStep {
+    if (shippedHybrid && row.module?.state !== "active") {
+      if (row.module?.state !== "none") return "unavailable";
+      return props.isAdmin ? "enable" : "held";
+    }
+    if (plugin !== undefined || onServer || (builtIn && row.module?.state !== "none"))
+      return "done";
+    if (props.isAdmin) return builtIn ? "enable" : "install";
+    return !builtIn && (agentContent || !contentsKnown) ? "ask" : "held";
+  }
+  const serverStep = installServerStep();
+  /** The stages a server install of this plugin has for this reader: the bar's segments. */
+  const plan = installPlan({
+    server: serverStep === "install" || serverStep === "enable" ? serverStep : "none",
+    remote: props.remoteInstall === true,
+    modules: row.module?.entry?.offline?.modules ?? null,
+    agents:
+      agentContent &&
+      (serverStep === "done" ||
+        serverStep === "install" ||
+        serverStep === "enable" ||
+        shippedHybrid),
+  });
+  /** The same bar at the size of a card's one-line control, while the install runs. */
+  const compactProgress = props.busy ? (
+    <InstallProgress
+      plan={plan}
+      phase="running"
+      stage={props.stage}
+      progress={props.progress}
+      size="xs"
+      label={S.plugins.installModel.progressLabel(title)}
+    />
+  ) : undefined;
+  /** Adds the plugin to a target; the flow's last step names the ones that took it. */
+  const addTo = async (key: string, item: PluginItem) => {
+    if (await props.onToggleInstall(key, item, true)) {
+      setAddedKeys((keys) => (keys.includes(key) ? keys : [...keys, key]));
+    }
+  };
+
+  function manageLabel(): string {
+    if (serverStep === "ask") return S.plugins.installModel.askAdmin;
+    if (serverStep === "enable") {
+      return shippedHybrid ? S.skills.install : S.plugins.installModel.enableModule;
+    }
+    if (agentContent) return S.plugins.installModel.installAgent;
+    return serverStep === "done"
+      ? S.plugins.marketServerInstalled
+      : S.plugins.installModel.installServer;
+  }
 
   const confirmUpdate = async () => {
     if (pendingUpdate === null || plugin === undefined) return;
@@ -419,21 +499,14 @@ export function PluginCard(props: PluginCardProps) {
     }
     // The one install control: the flow, on the server's step while the plugin is not there. A
     // member's, for a plugin of server modules alone, is held, saying why.
-    const installWords =
-      !agentContent && serverStep === "done"
-        ? S.plugins.marketServerInstalled
-        : agentContent
-          ? S.plugins.installModel.installAgent
-          : serverStep === "enable"
-            ? S.plugins.installModel.enableModule
-            : S.plugins.installModel.installServer;
+    const installWords = manageLabel();
     const held = !agentContent && serverStep === "held";
     const manage = (
       <EntityCardAction
         key="manage"
         {...(where === "hero" && firstOpen === undefined ? { variant: "primary" as const } : {})}
         glyph={INSTALL_ICON}
-        label={props.busy ? installStepWords(props.progress, props.stage) : installWords}
+        label={props.busy ? installStepWords(props.progress, props.stage, true) : installWords}
         name={`${installWords} ${row.name}`}
         // Under way, the step is said in words at every width: a spinner alone says nothing.
         words={props.busy ? "always" : words}
@@ -598,6 +671,28 @@ export function PluginCard(props: PluginCardProps) {
       )),
   ];
   const quickStart = plugin === undefined ? null : libraryQuickStart(plugin);
+  /** What the finished install flow offers first: the plugin's app, else its example. */
+  const flowNext = () => {
+    if (firstOpen !== undefined) {
+      return {
+        label: S.plugins.openApp,
+        onClick: () => {
+          closeInstall();
+          firstOpen();
+        },
+      };
+    }
+    if (plugin !== undefined && quickStart !== null && onAgent && props.canQuickStart) {
+      return {
+        label: S.plugins.quickAction,
+        onClick: () => {
+          closeInstall();
+          props.onQuickStart(plugin);
+        },
+      };
+    }
+    return null;
+  };
 
   const dialogs = (
     <>
@@ -636,8 +731,34 @@ export function PluginCard(props: PluginCardProps) {
       {installOpen && (
         <InstallFlow
           title={title}
+          icon={
+            <SkillTile
+              icon={rowIcon(row)}
+              name={row.name}
+              fallback={ICONS.puzzle}
+              size={FLOW_ICON_PX}
+              glyph={24}
+            />
+          }
+          iconSize={FLOW_ICON_PX}
+          {...(description !== S.plugins.noDescription && description !== S.plugins.shippedNoEntry
+            ? { description }
+            : {})}
+          {...(version !== undefined ? { version } : {})}
           steps={agentContent ? 2 : 1}
+          plan={plan}
+          remote={props.remoteInstall === true}
+          added={addedKeys.map(nameOf)}
+          next={flowNext()}
+          contentsKnown={contentsKnown}
           server={serverStep}
+          {...(shippedHybrid
+            ? {
+                agentPackageAvailable: true,
+                moduleStatus:
+                  row.module?.state === "none" ? S.plugins.installModel.projectServiceOff : hint,
+              }
+            : {})}
           {...(row.origin?.label ? { machineLabel: row.origin.label } : {})}
           {...(onServer && props.isAdmin && props.onServerUninstall
             ? { onRemoveServer: props.onServerUninstall }
@@ -659,17 +780,17 @@ export function PluginCard(props: PluginCardProps) {
           agents={
             plugin === undefined ? null : (
               <>
-                {/* How the Agents' copies relate to the server, said before any click. */}
-                {!builtIn && (
-                  <p className="text-xs text-fg-muted">{S.plugins.installModel.onServer}</p>
+                {props.blankAgent != null && (
+                  <BlankAgentRow
+                    disabled={props.projectId === null}
+                    onOpen={() => setBlankOpen(true)}
+                  />
                 )}
-                <div className="space-y-1">
-                  {props.blankAgent != null && (
-                    <BlankAgentRow
-                      disabled={props.projectId === null}
-                      onOpen={() => setBlankOpen(true)}
-                    />
-                  )}
+                <div
+                  role="radiogroup"
+                  aria-label={S.plugins.installModel.chooseAgent}
+                  className="divide-y divide-line rounded-lg border border-line"
+                >
                   {targets.length === 0 && (
                     <p className="py-1.5 text-xs text-gray-400">{S.common.loading}</p>
                   )}
@@ -677,7 +798,13 @@ export function PluginCard(props: PluginCardProps) {
                     <InstallRow
                       key={t.key}
                       agentId={t.agent.agentId}
+                      radioGroup={sharedId}
+                      targetKey={t.key}
+                      selected={selectedTarget?.key === t.key}
+                      onSelect={() => setSelectedTargetKey(t.key)}
+                      onDone={closeInstall}
                       name={agentDisplayName(t.agent)}
+                      showId={duplicateNames.has(agentDisplayName(t.agent))}
                       avatarSrc={avatarSrc(t.agent.agentId, t.machine?.machineId ?? null)}
                       machine={t.machine?.label ?? null}
                       installed={usage?.usedBy.includes(t.key) ?? false}
@@ -692,7 +819,7 @@ export function PluginCard(props: PluginCardProps) {
                         if (!on) setPendingUninstall(t.key);
                         else if (installNeedsConfirm(plugin, installed.get(t.key))) {
                           setPendingStdio(t.key);
-                        } else void props.onToggleInstall(t.key, plugin, true);
+                        } else void addTo(t.key, plugin);
                       }}
                       onUpdate={() => setPendingUpdate([t.key])}
                       onSetUp={() => setSetUpAgent(t.key)}
@@ -702,10 +829,7 @@ export function PluginCard(props: PluginCardProps) {
               </>
             )
           }
-          onClose={() => {
-            setInstallOpen(false);
-            setBlankOpen(false);
-          }}
+          onClose={closeInstall}
         />
       )}
       {/* A sibling of the list's dialog rather than inside it, so the list's panel never handles
@@ -788,7 +912,7 @@ export function PluginCard(props: PluginCardProps) {
           onConfirm={() => {
             const key = pendingStdio;
             setPendingStdio(null);
-            void props.onToggleInstall(key, plugin, true);
+            void addTo(key, plugin);
           }}
         >
           <StdioInstallBody
@@ -837,6 +961,8 @@ export function PluginCard(props: PluginCardProps) {
       // The badge keeps the local version. Name the destination only when it differs.
       if (downloadUpdate) return S.plugins.updatePackageTo(release.to);
       if (updateAgents.length > 0) return S.skills.updateAction;
+      if (shippedHybrid && serverStep === "enable") return S.skills.install;
+      if (shippedHybrid && serverStep === "unavailable") return S.plugins.status[status];
       if (agentPackage) return count > 0 ? S.plugins.marketAgentInstalls(count) : S.skills.install;
       if (serverInstalled) return S.plugins.marketServerInstalled;
       if (mod && mod.state !== "none" && !agentPackage) return S.plugins.status[status];
@@ -870,6 +996,7 @@ export function PluginCard(props: PluginCardProps) {
           onOpen={() => setDetailOpen(true)}
           install={{
             label: action,
+            progress: compactProgress,
             // While its own server install runs it stays live: it reopens the flow to watch.
             disabled: props.pending === true || (props.blocked && !props.busy) || memberHeld,
             ...(memberHeld ? { hint: S.plugins.installModel.adminOnly } : {}),
@@ -941,7 +1068,7 @@ export function PluginCard(props: PluginCardProps) {
         ? {
             note: (
               <InstallFailureNote
-                reason={props.failure}
+                failure={props.failure.failure}
                 onOpenSources={props.onOpenSources}
                 onImportFile={props.isAdmin ? props.onImportFile : undefined}
                 onDismiss={props.onDismissFailure}
@@ -1008,8 +1135,14 @@ export interface RowHold {
  * Install, held, until they are answered — never "not installed" on the strength of no answer.
  */
 export function InstallRow({
+  targetKey,
+  radioGroup,
+  selected,
+  onSelect,
+  onDone,
   agentId,
   name,
+  showId = false,
   avatarSrc,
   machine = null,
   installed,
@@ -1021,8 +1154,14 @@ export function InstallRow({
   onUpdate,
   onSetUp,
 }: {
+  targetKey: string;
+  radioGroup: string;
+  selected: boolean;
+  onSelect: () => void;
+  onDone: () => void;
   agentId: string;
   name: string;
+  showId?: boolean;
   /** The Agent's own picture, when it has one (lib/agent-avatar.ts). */
   avatarSrc?: string | undefined;
   /** The ssh alias of the machine the Agent lives on; null for this server. */
@@ -1046,80 +1185,97 @@ export function InstallRow({
       ? {}
       : { disabled: true, title: held.reason, "data-tooltip-extra": true as const };
   return (
-    <div
-      className={`flex flex-wrap items-center gap-2 rounded-md px-1.5 py-1.5 transition-colors duration-150 hover:bg-gray-50 dark:hover:bg-gray-800/60 ${held?.off === true ? "opacity-60" : ""}`}
-    >
-      <AgentAvatar id={agentId} size={22} className="shrink-0 rounded" src={avatarSrc} />
-      <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span
-          className="min-w-0 truncate text-sm"
-          data-tooltip={agentId}
-          data-tooltip-extra
-          data-tooltip-content="text"
-        >
+    <div className={held?.off ? "opacity-60" : undefined}>
+      <label className="flex cursor-pointer items-center gap-2 px-3 py-2.5 text-sm text-fg hover:bg-surface-2">
+        <input
+          type="radio"
+          name={radioGroup}
+          value={targetKey}
+          checked={selected}
+          onChange={onSelect}
+          className="shrink-0 accent-current"
+        />
+        <AgentAvatar id={agentId} size={22} className="shrink-0 rounded" src={avatarSrc} />
+        <span className="min-w-0 flex-1 break-words">
           {name}
+          {showId && <span className="block text-xs text-fg-muted">{agentId}</span>}
         </span>
         {machine !== null && (
-          <span className="shrink-0 font-mono text-xs text-gray-400 dark:text-gray-500">
+          <span className="max-w-[35%] break-words text-xs text-fg-muted">
             {S.chat.machineTag(machine)}
           </span>
         )}
-      </span>
-      {mcp !== null && (
-        <McpServerMarks
-          keys={mcp.missingKeys}
-          where={isOwner ? S.plugins.mcpSetUpWhere : S.plugins.mcpSetUpByOwner}
-          signIn={mcp.signIn}
-        />
+        {installed && (
+          <span className="text-xs text-fg-muted">{S.plugins.installModel.addedToAgent}</span>
+        )}
+      </label>
+      {selected && (
+        <div className="flex flex-wrap items-center justify-end gap-2 px-3 pb-2.5">
+          {held && <span className="mr-auto text-xs text-fg-muted">{held.reason}</span>}
+          {mcp !== null && (
+            <McpServerMarks
+              keys={mcp.missingKeys}
+              where={isOwner ? S.plugins.mcpSetUpWhere : S.plugins.mcpSetUpByOwner}
+              signIn={mcp.signIn}
+            />
+          )}
+          {mcp !== null && isOwner && mcp.missingKeys.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="shrink-0"
+              aria-label={`${S.plugins.setUp} ${who}`}
+              onClick={onSetUp}
+              {...hold}
+            >
+              {S.plugins.setUp}
+            </Button>
+          )}
+          {installed && outdated && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="shrink-0"
+              aria-label={`${S.skills.updateAction} ${who}`}
+              onClick={onUpdate}
+              {...hold}
+            >
+              {S.skills.updateAction}
+            </Button>
+          )}
+          {installed && isOwner ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="shrink-0"
+              aria-label={`${S.skills.uninstall} ${who}`}
+              onClick={() => onToggle(false)}
+              {...hold}
+            >
+              {S.skills.uninstall}
+            </Button>
+          ) : !installed ? (
+            <Button
+              size="sm"
+              variant="primary"
+              className="shrink-0"
+              aria-label={S.plugins.installModel.addToAgent(
+                installTargetLabel(name, showId ? agentId : null, machine),
+              )}
+              onClick={() => onToggle(true)}
+              {...hold}
+              {...(held?.busy === true ? { "aria-busy": true } : {})}
+            >
+              {S.plugins.installModel.add}
+            </Button>
+          ) : null}
+          {installed && (
+            <Button variant="primary" size="sm" onClick={onDone}>
+              {S.plugins.installModel.finish}
+            </Button>
+          )}
+        </div>
       )}
-      {mcp !== null && isOwner && mcp.missingKeys.length > 0 && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="shrink-0"
-          aria-label={`${S.plugins.setUp} ${who}`}
-          onClick={onSetUp}
-          {...hold}
-        >
-          {S.plugins.setUp}
-        </Button>
-      )}
-      {installed && outdated && (
-        <Button
-          size="sm"
-          variant="secondary"
-          className="shrink-0"
-          aria-label={`${S.skills.updateAction} ${who}`}
-          onClick={onUpdate}
-          {...hold}
-        >
-          {S.skills.updateAction}
-        </Button>
-      )}
-      {installed && <Pill tone="success">{S.skills.installed}</Pill>}
-      {installed && isOwner ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="shrink-0"
-          aria-label={`${S.skills.uninstall} ${who}`}
-          onClick={() => onToggle(false)}
-          {...hold}
-        >
-          {S.skills.uninstall}
-        </Button>
-      ) : !installed ? (
-        <Button
-          size="sm"
-          className="shrink-0"
-          aria-label={`${S.skills.install} ${who}`}
-          onClick={() => onToggle(true)}
-          {...hold}
-          {...(held?.busy === true ? { "aria-busy": true } : {})}
-        >
-          {S.skills.install}
-        </Button>
-      ) : null}
     </div>
   );
 }

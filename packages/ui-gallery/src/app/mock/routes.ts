@@ -166,9 +166,12 @@ import { amspTryStream, dayKey, effectiveOf } from "./fixtures";
 import type { ApprovalsResponse } from "../../../../amsp/src/types";
 import type { UsageDay } from "./fixtures";
 import { IDS } from "./ids";
+import { landInstall } from "./install-stream";
 import { empty, fail, json, raw, Router } from "./router";
 import type { RequestContext } from "./router";
 import type { DemoStore } from "./store";
+import { registerDemoTerminals } from "./terminal";
+import { workbenchVersions } from "./workbench-revisions";
 import {
   cleanupReview,
   forgetStorageSession,
@@ -3239,12 +3242,33 @@ router
   .post("/api/projects/:projectId/agents/:agentId/workbenches/:workbenchId/reload", () =>
     notFound("Workbench"),
   )
-  .get("/api/projects/:projectId/agents/:agentId/workbenches/:workbenchId/history", () => ({
-    versions: [],
-  }))
-  .post("/api/projects/:projectId/agents/:agentId/workbenches/:workbenchId/rollback", () =>
-    notFound("Workbench"),
-  )
+  .get("/api/projects/:projectId/agents/:agentId/workbenches/:workbenchId/history", (ctx) => {
+    const workbench = installedOf(ctx).workbenches?.find((w) => w.id === ctx.params.workbenchId);
+    if (!workbench) notFound("Workbench");
+    return { versions: workbenchVersions(ctx.store, ctx.params.agentId!, workbench) };
+  })
+  .post("/api/projects/:projectId/agents/:agentId/workbenches/:workbenchId/rollback", (ctx) => {
+    const installed = installedOf(ctx);
+    const current = installed.workbenches?.find((w) => w.id === ctx.params.workbenchId);
+    if (!current) notFound("Workbench");
+    const versions = workbenchVersions(ctx.store, ctx.params.agentId!, current);
+    const revision = str(record(ctx.body).revision);
+    if (!versions.some((v) => v.revision === revision)) notFound("Workbench revision");
+    if (revision === current.revision) return { workbench: current };
+    const savedAt = new Date().toISOString();
+    const workbench = { ...current, revision, uiRev: revision, loadedAt: savedAt };
+    versions.unshift({ revision, savedAt, commit: "restore-" + versions.length });
+    installed.workbenches = installed.workbenches!.map((w) =>
+      w.id === current.id ? workbench : w,
+    );
+    ctx.store.userChannel.event({
+      type: "workbench_updated",
+      projectId: ctx.params.projectId!,
+      agentId: ctx.params.agentId!,
+      workbench,
+    });
+    return { workbench };
+  })
   .delete("/api/projects/:projectId/agents/:agentId/workbenches/:workbenchId", () =>
     notFound("Workbench"),
   )
@@ -3308,27 +3332,8 @@ router
       return store.f.installedPlugins;
     },
   )
-  .post(
-    "/api/projects/:projectId/plugins/installed",
-    ({ store, body }): InstalledPluginsResponse => {
-      const specifier = str(record(body).specifier);
-      if (!store.f.installedPlugins.shipped.includes(specifier))
-        fail(404, "plugin_not_shipped", "This build does not ship that plugin.");
-      if (!store.f.installedPlugins.plugins.some((p) => p.specifier === specifier)) {
-        store.f.installedPlugins.plugins.push({
-          specifier,
-          active: false,
-          builtin: true,
-          modules: [],
-          replaces: [],
-          everywhere: true,
-          machines: [],
-          here: true,
-        });
-        store.f.installedPlugins.restartPending = true;
-      }
-      return store.f.installedPlugins;
-    },
+  .post("/api/projects/:projectId/plugins/installed", ({ store, body }): InstalledPluginsResponse =>
+    landInstall(store, body),
   )
   .post("/api/projects/:projectId/plugins/installed/archive", () =>
     readOnly("install a plugin archive"),
@@ -3345,10 +3350,8 @@ router
   );
 
 // ---------------------------------------------------------------------------------------------
-// The terminal list (a direct fetch in the app): nothing to attach to without a machine
+// Session-owned terminal resources and browser page counts.
 // ---------------------------------------------------------------------------------------------
 
-router
-  .get("/api/terminals", () => ({ terminals: [] }))
-  .get("/api/terminals/projects/:projectId/session-resources", () => ({ counts: {} }))
-  .get("/api/builtin-browser/projects/:projectId/session-resources", () => ({ counts: {} }));
+registerDemoTerminals(router);
+router.get("/api/builtin-browser/projects/:projectId/session-resources", () => ({ counts: {} }));

@@ -9,6 +9,26 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    // A local build: upstream 0.2.18 plus the 2026-11-22 through 2026-11-24 batch. Its version
+    // compares equal to 0.2.18 and it sits first, so the dialog shows it as the newest note.
+    version: "0.2.18-local.7",
+    date: "2026-11-24",
+    zh: [
+      "同步 11 月 22–24 日上游更新：默认 Agent 的离线基线随包提供，新 Project 开箱即用。",
+      "会话旁可直接打开应用面板与完整 App Center；工作台恢复历史、下载和删除，终端与浏览器会定位到当前会话。",
+      "内容插件与自我进化工具包改为固定版本随包分发；工作台历史内置原生 Git，memsearch 继续随包。",
+      "Windows 安装器支持选择并迁移数据目录，安装向导会保护程序路径；升级前请退出旧版本。",
+      "语音听写支持 Gemini 音频输入，可只朗读选中轮次的最终回复；子 Agent 历史、资源限制和离线会话读取得到改进。",
+    ],
+    en: [
+      "Includes the November 22–24 upstream batch: the default Agent's offline baseline ships in the package, so new Projects are ready immediately.",
+      "Open an app panel or the full App Center beside a conversation; workbench history, downloads and removal return, and terminals and browsers follow the selected Session.",
+      "Content plugins and self-evolution toolkits ship as pinned packages; workbench history bundles native Git, and memsearch remains included.",
+      "The Windows installer can choose and migrate the data directory and protects the program path; quit the old version before upgrading.",
+      "Dictation accepts Gemini audio input and can read aloud only the selected turn's final reply; subagent history, resource limits and offline Session loading improve.",
+    ],
+  },
+  {
     // A local build: upstream 0.2.18 plus the 2026-11-20 through 2026-11-22 batch (each Project's
     // system Agent, the plugin platform, the data-root layout migration, …). Its version compares
     // equal to 0.2.18 (the pre-release suffix is ignored) and it sits first, so the dialog shows

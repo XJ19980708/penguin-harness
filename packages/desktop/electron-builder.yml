@@ -69,6 +69,16 @@ extraResources:
     to: app/dist/node_modules/typescript/lib
     filter:
       - "lib.*.d.ts"
+  # `@types/node` and its dependency `undici-types` share the same problem as the compiler's lib
+  # above: they are staged into dist/node_modules by scripts/build-assets.mjs, every file is a
+  # `.d.ts`, and electron-builder's post-files exclusion strips them. Without them here,
+  # packages/server/src/workbenches/compile.ts cannot resolve `typeRoots` to a folder holding
+  # `@types/node`, so every workbench fails with TS2688 and no tab loads. Ship the whole tree
+  # (no filter): package.json tells TS where index.d.ts is, and the resolver reads it.
+  - from: dist/node_modules/@types/node
+    to: app/dist/node_modules/@types/node
+  - from: dist/node_modules/undici-types
+    to: app/dist/node_modules/undici-types
 # The app's own metadata, which the workspace package.json cannot carry: deb and AppImage
 # derive package and executable names from `name`, where "@prismshadow/…" is invalid, and
 # fpm refuses to build without a homepage. It does NOT decide the app data directory: the

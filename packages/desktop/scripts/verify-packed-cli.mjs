@@ -1,8 +1,9 @@
 /**
  * The packed app carries a working `penguin`.
  *
- * Run after `electron-builder --dir` (CI's runtime job builds exactly that tree). An
- * installed desktop app puts the CLI on the user's PATH: the deb postinst links
+ * Run after `electron-builder --dir` (CI's runtime job builds exactly that tree); an optional
+ * first argument selects another output root. An installed desktop app puts the CLI on the
+ * user's PATH: the deb postinst links
  * /usr/bin/penguin at install time, and the other three forms install this same launcher
  * from the shell at launch (src/cli-install.ts). Every one of them resolves <app>/bin/penguin and
  * <app>/dist/penguin.js as plain files inside the packed tree, so `bin/` dropping out of
@@ -42,7 +43,7 @@ const { MARKET_COVERS_NAME, marketCoverFiles } = await import(
 const coverFiles = marketCoverFiles(path.resolve(pkgDir, "..", "..")).map(
   (rel) => `dist/${MARKET_COVERS_NAME}/${rel}`,
 );
-const outDir = path.join(pkgDir, "out");
+const outDir = path.resolve(process.argv[2] ?? path.join(pkgDir, "out"));
 const ownPkg = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
 const version = ownPkg.version;
 /** The plugin packages the bundled loader will look for: every @penguinharness/* in this package's dependencies (the one field the packaged manifest keeps). */
@@ -102,6 +103,27 @@ if (compilerFiles.length === 0) {
   process.exit(1);
 }
 
+// Workbench typeRoots need these declaration trees; electron-builder's files filter drops .d.ts.
+const nodeTypeFiles = [];
+for (const name of ["@types/node", "undici-types"]) {
+  const dir = path.join(pkgDir, "dist", "node_modules", name);
+  const files = fs.existsSync(dir)
+    ? fs
+        .readdirSync(dir, { recursive: true })
+        .filter((rel) => fs.statSync(path.join(dir, rel)).isFile())
+        .sort()
+    : [];
+  if (files.length === 0) {
+    console.error(
+      `[verify-packed-cli] no staged ${name} declarations under ${dir} — run the desktop build first.`,
+    );
+    process.exit(1);
+  }
+  nodeTypeFiles.push(
+    ...files.map((rel) => `dist/node_modules/${name}/${rel.split(path.sep).join("/")}`),
+  );
+}
+
 const problems = [];
 let ran = 0;
 
@@ -149,6 +171,7 @@ for (const app of dirs) {
     "web-dist/index.html",
     ...pluginFiles,
     ...compilerFiles,
+    ...nodeTypeFiles,
   ]) {
     const file = path.join(app, ...rel.split("/"));
     if (!fs.existsSync(file)) {

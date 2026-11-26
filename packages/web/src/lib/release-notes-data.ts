@@ -9,6 +9,26 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    // A local build: upstream 0.2.18 plus the 2026-11-24 through 2026-11-26 batch. Its version
+    // compares equal to 0.2.18 and it sits first, so the dialog shows it as the newest note.
+    version: "0.2.18-local.8",
+    date: "2026-11-26",
+    zh: [
+      "同步 11 月 24–26 日上游更新：外部内置插件固定到最终发布版，Continual Learning 不再预装。",
+      "App Center、Session dock、侧栏和移动端布局继续调整，应用窗口与工作区切换更统一。",
+      "模型目录新增 GLM-5.4 和 DeepSeek TTS，TokenDance 预设同步更新。",
+      "Windows 安装器可迁移隐藏的数据文件；library 的 messaging、session、observability 和 trace 服务迁入独立域包。",
+      "本地补丁：安装包保留 @types/node 与 undici-types，工作台编译不再因 TS2688 失败。",
+    ],
+    en: [
+      "Includes the November 24–26 upstream batch: external built-ins are pinned to their final releases, and Continual Learning is no longer preinstalled.",
+      "App Center, Session dock, sidebar and mobile layouts continue to align, with more consistent app-window and workspace switching.",
+      "The model catalog adds GLM-5.4 and DeepSeek TTS, and the TokenDance presets are updated.",
+      "The Windows installer can relocate hidden data files; the library's messaging, session, observability and trace services move into their own domain packages.",
+      "Local patch: the installer keeps @types/node and undici-types, so workbench compilation no longer fails with TS2688.",
+    ],
+  },
+  {
     // A local build: upstream 0.2.18 plus the 2026-11-22 through 2026-11-24 batch. Its version
     // compares equal to 0.2.18 and it sits first, so the dialog shows it as the newest note.
     version: "0.2.18-local.7",

@@ -1135,6 +1135,34 @@ export const en: Strings = {
     searchAgents: "Search agents",
 
     reload: "Reload",
+    /**
+     * "Fix with AI"'s prompt for a workbench whose files do not load, written into the new chat's
+     * composer; the user reads and sends it. `machine` is null on this server, else the machine
+     * with its alias (null when the page does not know it).
+     */
+    repairPrompt: (w: {
+      id: string;
+      name: string;
+      agentId: string;
+      machine: { label: string | null } | null;
+      error: string;
+    }): string =>
+      [
+        `The workbench \`${w.id}\`${w.name === w.id ? "" : ` ("${w.name}")`} of the Agent \`${w.agentId}\` does not load${
+          w.machine === null
+            ? ""
+            : w.machine.label === null
+              ? " (it is on a connected machine, and this conversation runs on that machine too)"
+              : ` (it is on the connected machine "${w.machine.label}", and this conversation runs on that machine too)`
+        }. Its folder is \`<app_data_dir>/agents/${w.agentId}/agent_state/workbenches/${w.id}/\`.`,
+        `The load error, verbatim:\n${w.error}`,
+        "A load is the server type-checking the workbench's `index.ts` and every file it imports (the TSX pages under `ui/` included) strictly, under options the host fixes: `strict`, NodeNext, and no `@types` but the `@types/node` the server carries; a `tsconfig.json` in the folder is not read. Any diagnostic fails the load, and the version that last loaded keeps serving. Saving any file in the folder loads it again, and `.build/status.json` in the folder records how the last load went (`ok`, `error`, `hints`): read it after every edit. The `penguin-plugin` Skill describes the folder's layout and the host's interface.",
+        "Find out why it does not load. If the error comes from what the platform provides rather than from the workbench's own code — Node's or TypeScript's declarations missing (such as TS2688, no type definition file for `node`), the host's types (`.harness/plugin.d.ts`), how PenguinHarness was packaged — say so plainly, change nothing, and suggest I report it as a PenguinHarness problem.",
+        "Otherwise fix the workbench's code. Tell me what you intend to change before you change its files.",
+      ].join("\n\n"),
+    /** "Fix with AI" could not read the Agents it picks the default one from: the failure's words follow. */
+    repairAgentsFailed: (reason: string) =>
+      `Couldn’t read the Agents to hand the repair to: ${reason}`,
     history: "History",
     /** The full-page route while it is still finding out which page it should show. */
     loadingPage: "Opening the page…",
@@ -3890,8 +3918,10 @@ export const en: Strings = {
     /** Shown above the list when a source answered with nothing, so a short list is not read as a complete one. */
     sourceUnavailable: (count: number): string =>
       count === 1
-        ? "One plugin source could not be reached, so this list may be incomplete."
-        : `${count} plugin sources could not be reached, so this list may be incomplete.`,
+        ? "One plugin source could not be read, so this list may be incomplete."
+        : `${count} plugin sources could not be read, so this list may be incomplete.`,
+    sourceDetails: "Details",
+    sourceFailures: "Plugin sources that could not be read",
     /** Shown while the server is still reading a source: the list holds what has answered so far. */
     sourcePending: (count: number): string =>
       count === 1
@@ -4540,6 +4570,12 @@ Example: Optimize the current app's interface so complete beginners with no tech
     /** The routed conversation is on a machine with no connection held: not gone, just out of reach from here. */
     offlineHistory: {
       disconnected: (alias: string) => `${alias} is not connected.`,
+      /**
+       * The read stopped retrying (machine_unreachable) while the connection is held: the
+       * machine's server did not take the call, or the machine took it and sent nothing.
+       */
+      unreachable: (alias: string) => `The server on ${alias} isn't responding.`,
+      silent: (alias: string) => `${alias} isn't answering.`,
       cached: "Showing the conversation from the last sync.",
       miss: "No cached history is available. The conversation will open when the machine reconnects.",
       empty: "There were no messages at the last sync.",
@@ -4629,16 +4665,24 @@ Example: Optimize the current app's interface so complete beginners with no tech
       /** The Trace panel bringing a machine's Trace file over before it opens it. */
       trace: (alias: string | null) =>
         alias === null ? "Fetching the Trace" : `Fetching the Trace from ${alias}`,
-      /** The machine is not connected and the server reconnects: the attempt, then the seconds. */
-      reconnecting: (attempt: number) =>
-        `Lost the connection to the machine, reconnecting (attempt ${attempt})`,
-      reconnectIn: (seconds: number, attempt: number) =>
-        `Lost the connection to the machine, reconnecting in ${seconds} s (attempt ${attempt})`,
-      /** Connected, but the machine sent nothing for a while: the server asks it again. */
-      asking: (attempt: number) =>
-        `The machine is not answering, asking again (attempt ${attempt})`,
-      askIn: (seconds: number, attempt: number) =>
-        `The machine is not answering, asking again in ${seconds} s (attempt ${attempt})`,
+      /**
+       * The server retries the machine, each sentence with the attempt out of the most it makes,
+       * then the seconds: not connected (it reconnects); connected, but the machine's server is
+       * not reached (`alias` null while the machine list has not answered); connected, and the
+       * machine sent nothing for a while (it asks again).
+       */
+      reconnecting: (attempt: number, max: number) =>
+        `Lost the connection to the machine, reconnecting (attempt ${attempt}/${max})`,
+      reconnectIn: (seconds: number, attempt: number, max: number) =>
+        `Lost the connection to the machine, reconnecting in ${seconds} s (attempt ${attempt}/${max})`,
+      unreachable: (alias: string | null, attempt: number, max: number) =>
+        `Can't reach the server on ${alias ?? "the machine"}, retrying (attempt ${attempt}/${max})`,
+      unreachableIn: (alias: string | null, seconds: number, attempt: number, max: number) =>
+        `Can't reach the server on ${alias ?? "the machine"}, retrying in ${seconds} s (attempt ${attempt}/${max})`,
+      asking: (attempt: number, max: number) =>
+        `The machine is not answering, asking again (attempt ${attempt}/${max})`,
+      askIn: (seconds: number, attempt: number, max: number) =>
+        `The machine is not answering, asking again in ${seconds} s (attempt ${attempt}/${max})`,
       /**
        * Connected and beating, but nothing else from the machine for a minute (a route stuck over
        * there): nothing is retried, so no attempt and no countdown.
@@ -4805,13 +4849,12 @@ Example: Optimize the current app's interface so complete beginners with no tech
     compactionDone: (mode: string): string => (mode === "discard" ? "Cleared" : "Compacted"),
     compactionWork: "Work",
     compactionResult: "Result",
+    compactionHandover: "Hand-off note",
+    compactionHandoverTrace: (tracePath: string): string => `Trace file: ${tracePath}`,
+    compactionHandoverUnasked: "the previous model was unavailable, so no summary was requested",
     modelChanged: (from: string, to: string): string => `Model switched · ${from} → ${to}`,
     modelChangedByTrace: (from: string, to: string): string =>
       `Model switched · ${from} → ${to} · handed over by Trace`,
-    modelChangedByTraceHint: (tracePath?: string): string =>
-      tracePath
-        ? `No summary: the previous model was unavailable or its compaction failed, so the new one reads the earlier Trace file when it needs to: ${tracePath}`
-        : "No summary: the previous model was unavailable or its compaction failed, so the new one reads the earlier Trace file when it needs to",
     compactionDegradedHint: (
       why: string | null,
       errorMessage: string | undefined,
@@ -7019,6 +7062,7 @@ Example: Optimize the current app's interface so complete beginners with no tech
       trace_body_not_found: "This part is no longer in the conversation's Trace.",
       machine_refused: "The machine refused this read.",
       machine_no_answer: "The machine didn't answer.",
+      machine_unreachable: "This machine can't be reached; automatic retries have stopped.",
       machine_not_found: "This machine is not on the Project's machine list.",
       machine_outdated: "The machine runs an older version; update it on the Machines page.",
       plugin_not_installed: "Nothing of this plugin is left on this agent.",

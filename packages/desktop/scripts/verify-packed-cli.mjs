@@ -1,9 +1,8 @@
 /**
  * The packed app carries a working `penguin`.
  *
- * Run after `electron-builder --dir` (CI's runtime job builds exactly that tree); an optional
- * first argument selects another output root. An installed desktop app puts the CLI on the
- * user's PATH: the deb postinst links
+ * Run after `electron-builder --dir` (CI's runtime job builds exactly that tree). An
+ * installed desktop app puts the CLI on the user's PATH: the deb postinst links
  * /usr/bin/penguin at install time, and the other three forms install this same launcher
  * from the shell at launch (src/cli-install.ts). Every one of them resolves <app>/bin/penguin and
  * <app>/dist/penguin.js as plain files inside the packed tree, so `bin/` dropping out of
@@ -103,27 +102,6 @@ if (compilerFiles.length === 0) {
   process.exit(1);
 }
 
-// Workbench typeRoots need these declaration trees; electron-builder's files filter drops .d.ts.
-const nodeTypeFiles = [];
-for (const name of ["@types/node", "undici-types"]) {
-  const dir = path.join(pkgDir, "dist", "node_modules", name);
-  const files = fs.existsSync(dir)
-    ? fs
-        .readdirSync(dir, { recursive: true })
-        .filter((rel) => fs.statSync(path.join(dir, rel)).isFile())
-        .sort()
-    : [];
-  if (files.length === 0) {
-    console.error(
-      `[verify-packed-cli] no staged ${name} declarations under ${dir} — run the desktop build first.`,
-    );
-    process.exit(1);
-  }
-  nodeTypeFiles.push(
-    ...files.map((rel) => `dist/node_modules/${name}/${rel.split(path.sep).join("/")}`),
-  );
-}
-
 const problems = [];
 let ran = 0;
 
@@ -171,7 +149,13 @@ for (const app of dirs) {
     "web-dist/index.html",
     ...pluginFiles,
     ...compilerFiles,
-    ...nodeTypeFiles,
+    // The Node declarations workbench code is checked with: `*.d.ts` that travel as extra
+    // resources like the compiler's libraries. Without them the manifest alone is left and
+    // every workbench fails to load with TS2688.
+    "dist/node_modules/@types/node/package.json",
+    "dist/node_modules/@types/node/index.d.ts",
+    "dist/node_modules/undici-types/package.json",
+    "dist/node_modules/undici-types/index.d.ts",
   ]) {
     const file = path.join(app, ...rel.split("/"));
     if (!fs.existsSync(file)) {
@@ -230,12 +214,17 @@ for (const app of dirs) {
   ran += 1;
   console.log(`[verify-packed-cli] ${app}: penguin --version -> ${printed}`);
   // Exercise the native engine from the server's installed prefix, with no PATH Git or network.
+  const gitPlugin = path.join(app, "plugins/node_modules/@penguinharness/agent-state-git");
+  // A macOS app carries Git for its own architecture alone (build/mac-native-git.cjs), so the
+  // other architecture's app, whose launcher Rosetta may still have run, has none for this Node.
+  const hostGit = path.join(gitPlugin, "dist/native", `${process.platform}-${process.arch}`);
+  if (process.platform === "darwin" && !fs.existsSync(hostGit)) {
+    console.log(`[verify-packed-cli] ${app}: built for another architecture, native Git not run.`);
+    continue;
+  }
   const gitSmoke = spawnSync(
     process.execPath,
-    [
-      path.resolve(pkgDir, "../../plugins/agent-state-git/test/packed.mjs"),
-      path.join(app, "plugins/node_modules/@penguinharness/agent-state-git"),
-    ],
+    [path.resolve(pkgDir, "../../plugins/agent-state-git/test/packed.mjs"), gitPlugin],
     { stdio: "inherit" },
   );
   if (gitSmoke.status !== 0) problems.push(`${app}: native Git failed to save and read a version.`);

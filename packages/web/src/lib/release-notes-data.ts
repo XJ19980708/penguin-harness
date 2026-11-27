@@ -9,6 +9,42 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.2.20",
+    date: "2026-11-26",
+    zh: [
+      "桌面应用里的工作台恢复正常加载。",
+      "工作台加载失败时，除了「重新加载」，还可以「用 AI 修复」：确认后会打开一个新对话，修复说明已填好，由你决定是否发送。也可以直接报告问题。",
+      "压缩或切换模型没能生成完整摘要时，展开「压缩完毕」一行即可查看交接说明：没有摘要的原因、Trace 文件和新上下文开头的交接内容。",
+      "插件市场恢复列出发布的插件索引。有插件来源读取失败时，点「详情」可以看到每个来源的地址和失败原因。插件安装失败时，显示的是 npm 给出的错误。",
+      "连接远程机器时会等它的服务端启动完成，提示气泡里的长路径会在气泡内折行。",
+    ],
+    en: [
+      "Workbenches load again in the desktop app.",
+      "A workbench that fails to load offers Fix with AI beside Reload: after you confirm, it opens a new chat with the repair request filled in, for you to send. You can also report the problem directly.",
+      "When a compaction or a model switch could not produce a full summary, its Compacted row opens to the hand-off note: why there is no summary, the Trace file, and the text the next context starts with.",
+      "The plugin market lists the published plugin index again. When a plugin source cannot be read, Details shows each source's address and the reason. A failed plugin install shows npm's own error.",
+      "Connecting a remote machine waits for its server to finish starting, and long paths wrap inside tooltips.",
+    ],
+  },
+  {
+    version: "0.2.19",
+    date: "2026-11-26",
+    zh: [
+      "「应用中心」是主屏幕。Project 的每个应用都有一个图标，可以拖进文件夹。点击图标，应用会在独立窗口打开。「模型库」「插件市场」等系统页面也有图标。",
+      "「新建对话页」上的「构建新应用」「优化已有应用」「发布应用」各自填入一条对应的消息，让 Agent 构建、优化或发布应用。",
+      "「插件市场」页面有封面卡片或紧凑列表两种视图，还有搜索和筛选。安装时有一条进度条显示各个步骤。更新会先显示已安装版本和目标版本。",
+      "主题就是主题包，管理员往服务器添加一个文件即可，每个账号都可以选用。新的 Doodle（卡通）主题与 Frost（白领）、Console（极客）、Primer（朴素）并列。有三种方式可以跟踪对话中的思考过程和工具步骤。",
+      "选定语音模型后，可以用麦克风把语音听写成消息草稿，回复消息上的扬声器会朗读最终答案。「计划模式」让 Agent 先定下方案再执行。「存储空间」页显示数据占用情况，可以审查后再清理缓存和临时工作文件。",
+    ],
+    en: [
+      "The App Center is the home screen: every app of the Project is a tile, tiles drag into folders, a click opens an app in its own window, and Models, Plugins and the other system pages are tiles too.",
+      "Build New App, Optimize App and Publish App on the new chat page each fill a message that asks the agent to build, improve or publish an app.",
+      "The Plugins page is a market with cover cards or a compact list, search and filters; installing runs through one progress bar that shows its steps, and updates show the installed and target versions first.",
+      "Themes are packs an administrator adds to the server as one file and every account can pick; the new Doodle theme joins Frost, Console and Primer; and there are three ways to follow a conversation's reasoning and tool steps.",
+      "With a voice model chosen, the microphone dictates into the message draft and the speaker on a reply reads the final answer aloud; Plan mode asks the agent to settle on an approach before carrying it out; and the Storage page shows what the data takes up and cleans up caches and temporary work after a review.",
+    ],
+  },
+  {
     // A local build: upstream 0.2.18 plus the 2026-11-24 through 2026-11-26 batch. Its version
     // compares equal to 0.2.18 and it sits first, so the dialog shows it as the newest note.
     version: "0.2.18-local.8",
@@ -209,22 +245,6 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       "The Trajectories panel is rebuilt around a sticky toolbar, a turn index and each turn's exact token figures.",
       "A conversation on a remote machine reads that machine's own agents, memory and models, and says plainly when the machine is out of reach.",
       "Kimi K3.1 Pro and MiniMax M3.1 Flash join the model catalog, and Markdown documents open in a reader with an outline and in-page find.",
-    ],
-  },
-  {
-    // A local build: upstream 0.2.17 plus the changes listed here. The version sorts below 0.2.17,
-    // so 0.2.17 keeps the running-version pill and this note sits behind it.
-    version: "0.2.17-local.1",
-    date: "2026-10-26",
-    zh: [
-      "外观新增七种配色：素笺墨竹、远游秋罗、晴川暖杏、青瓷凝翠、梅烟素绢、蒹葭苍苍、沧浪霜华，可在设置的外观页切换。",
-      "外观新增四套内置底纹：远山云鹤、山水、帕米尔高原、赛里木湖，随亮色与暗色自动换图。",
-      "第三方网关返回的错误原文不再丢失，失败原因可以直接看到。",
-    ],
-    en: [
-      "Appearance adds seven accent colours — ink green, autumn teal, warm sky, celadon, plum smoke, reed and frost blue — selectable on the Appearance page.",
-      "Appearance adds four built-in textures — distant mountains, landscape, Pamir and Sayram — each switching with light and dark.",
-      "Error text from third-party gateways is no longer dropped, so a failure says what the provider said.",
     ],
   },
   {

@@ -73,7 +73,7 @@ describe("integrityMismatches", () => {
       packages: { "node_modules/koffi": { version: "3.1.7", integrity: "sha512-x" } },
     };
     expect(integrityMismatches(lock, closure, tree)).toEqual([
-      "koffi@3.1.7: not in the locked closure",
+      "koffi@3.1.7: the locked closure resolves 3.1.6",
       "@koromix/koffi-linux-x64@3.1.6: not in npm's lockfile",
     ]);
   });

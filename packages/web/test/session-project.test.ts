@@ -21,7 +21,7 @@ import {
   routedView,
   sessionForProject,
   sessionProbeKey,
-} from "../src/features/chat/session-project";
+} from "@prismshadow/penguin-library-session/web/chat/session-project";
 
 const SESSION: SessionInfo = {
   sessionId: "session-a",
@@ -86,6 +86,13 @@ describe("resolveRoutedSession", () => {
     // render that Project with project-a's conversation and Agent.
     expect(resolveRoutedSession("session-a", [], SESSION, "project-b")).toBeNull();
     expect(resolveRoutedSession("session-a", [SESSION], SESSION, "project-b")).toBeNull();
+  });
+
+  it("answers nothing for a suffix-shaped id: links carry the Session's full id only", () => {
+    const full: SessionInfo = { ...SESSION, sessionId: "session-2026-11-10-10-40-17-2556a209" };
+    // No suffix matching: a bare 8-hex id names no Session here, and the direct lookup of it
+    // is the 404 the page owns up to in place.
+    expect(resolveRoutedSession("2556a209", [full], full, "project-a")).toBeNull();
   });
 });
 

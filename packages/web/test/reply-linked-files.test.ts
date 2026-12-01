@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * A reply that links a Workspace file (features/chat/message-item.tsx, message-files-card.tsx),
+ * A reply that links a Workspace file (library/session/src/web/chat/message-item.tsx, message-files-card.tsx),
  * an audio one here: the app draws no player or other renderer for it.
  *
  * - The link stays a link with no player beside it, and a click opens the file in the Files
@@ -9,8 +9,12 @@
  *   too.
  */
 import { createElement } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MessageStream, type StreamRenderContext } from "../src/features/chat/message-stream";
+import {
+  MessageStream,
+  type StreamRenderContext,
+} from "@prismshadow/penguin-library-session/web/chat/message-stream";
 import type { ChatItem } from "../src/lib/amsp/stream-model";
 import { S } from "../src/lib/strings";
 import { LocaleProvider } from "../src/state/locale";
@@ -57,7 +61,11 @@ describe("a reply linking an audio file", () => {
         createElement(
           ThemeProvider,
           null,
-          createElement(MessageStream, { items, version: 1, ctx, onAddExcerpt: () => {} }),
+          createElement(
+            MemoryRouter,
+            { initialEntries: ["/"] },
+            createElement(MessageStream, { items, version: 1, ctx, onAddExcerpt: () => {} }),
+          ),
         ),
       ),
     );

@@ -98,8 +98,8 @@ import type {
   StopReason,
   SubagentMessageOptions,
   SubagentMessageOutcome,
-  TextPayload,
   ThinkingLevelName,
+  ToolCallListing,
   ToolDetachResult,
 } from "@prismshadow/penguin-core";
 import type { ModelRefDto } from "@prismshadow/penguin-library-agent-api";
@@ -132,10 +132,14 @@ import {
   type Opaque,
 } from "@prismshadow/penguin-core/kernel";
 import { Sandbox, SandboxModule } from "../sandbox/service.js";
-import { agentWritableRoots } from "../workbenches/data-dirs.js";
+import { agentWritableRoots } from "@prismshadow/penguin-library-workbench/data-dirs";
 import { SANDBOX_GROUP } from "../sandbox/settings-store.js";
-import { sandboxEnabledOf, sandboxPresetsOf, sandboxStartOf } from "../sandbox/settings-policy.js";
-import { PluginConfig } from "../plugin/config.js";
+import {
+  sandboxEnabledOf,
+  sandboxPresetsOf,
+  sandboxStartOf,
+} from "@prismshadow/penguin-library-sandbox/policy";
+import { PluginConfig, resolveTable } from "../plugin/config.js";
 import {
   SessionService,
   type ArchivedRow,
@@ -207,12 +211,21 @@ function compactUnavailable(why: Exclude<CompactAvailability, "ok">): HttpError 
  * dressed up as a target problem.
  */
 function switchRefusal(err: unknown, ref: ModelRefDto): HttpError {
-  if (!(err instanceof ModelSwitchRefusedError)) throw err;
+  // `instanceof` matches this bundle's own class; the tagged name matches a Session object
+  // built by another core instance (a hot-pushed platform's injected copy, e.g. reached
+  // through the session package's published entry): the class is per-bundle, the name is one.
+  const refusal =
+    err instanceof ModelSwitchRefusedError
+      ? err
+      : err instanceof Error && err.name === "ModelSwitchRefusedError"
+        ? (err as ModelSwitchRefusedError)
+        : null;
+  if (!refusal) throw err;
   const message =
-    err.reason === "model_unavailable" && isMissingCredential(err)
+    refusal.reason === "model_unavailable" && isMissingCredential(refusal)
       ? `Model ${ref.modelId} has no API key yet. Configure it on the Models page first.`
-      : err.message;
-  return new HttpError(409, err.reason, message);
+      : refusal.message;
+  return new HttpError(409, refusal.reason, message);
 }
 
 /** Finish the accepted switch's stream and retain its outcome before the driver announces idle. */
@@ -554,7 +567,10 @@ function followUpInfo(f: QueuedFollowUp): PendingFollowUpInfo {
  * which builds on it when a caller wrote file attachments. Re-exported so the session
  * runtime's callers keep their spelling.
  */
-import { recallStoreOf as _recallStoreOf } from "@prismshadow/penguin-library-messaging/recall";
+import {
+  isPlainText,
+  recallStoreOf as _recallStoreOf,
+} from "@prismshadow/penguin-library-messaging/recall";
 export const recallStoreOf = _recallStoreOf;
 
 /** If msg is a run_subagent tool call carrying a `prompt`, return its id and prompt (for use as the subagent's title); otherwise null. */
@@ -663,19 +679,6 @@ function stripApprovalOrigin(
   };
 }
 
-/** Predicate for a plain-text message on the main session (no origin): title material is drawn only from user/model text. */
-function isPlainText(role: "user" | "assistant") {
-  return (msg: AmspRecord): msg is AmspRecord<TextPayload> => {
-    const payload = msg.payload as { type?: string; role?: string };
-    return (
-      msg.type === "model_msg" &&
-      payload.type === "text" &&
-      payload.role === role &&
-      (!msg.origin || msg.origin.length === 0)
-    );
-  };
-}
-
 export class SessionManager {
   // The state fields below are the AgentState component's (see agent-state.ts): this
   // class keeps its logic and its names, the component keeps the memory.
@@ -743,6 +746,22 @@ export class SessionManager {
   }
 
   // —— Query surface (used by Session listing / Agent active-count / SSE subscription replay) ——
+
+  /** Resolves the active root RuntimeEntry that currently hosts `sessionId` as a subagent child. */
+  private rootEntryForChild(sessionId: string): RuntimeEntry | undefined {
+    const root = this.childRoots.get(sessionId);
+    if (root !== undefined && root !== sessionId) {
+      const entry = this.entries.get(root);
+      if (entry) return entry;
+    }
+    for (const entry of this.entries.values()) {
+      if (entry.sessionId === sessionId) continue;
+      if (entry.session.listBackgroundSubagents?.().some((sub) => sub.sessionId === sessionId)) {
+        return entry;
+      }
+    }
+    return undefined;
+  }
 
   private entryStatusOf(sessionId: string): SessionStatus {
     return this.entries.get(sessionId)?.status ?? "idle";
@@ -2484,7 +2503,10 @@ export class SessionManager {
    * ever report an empty list, so nothing is resurrected just to answer a poll).
    */
   listProcesses(sessionId: string): BackgroundCommandInfo[] {
-    return this.entries.get(sessionId)?.session.listBackgroundCommands?.() ?? [];
+    const entry = this.entries.get(sessionId);
+    if (entry) return entry.session.listBackgroundCommands?.() ?? [];
+    const rootEntry = this.rootEntryForChild(sessionId);
+    return rootEntry?.session.listSubagentBackgroundCommands?.(sessionId) ?? [];
   }
 
   /**
@@ -2505,18 +2527,43 @@ export class SessionManager {
    */
   detachToolCall(sessionId: string, toolCallId: string): ToolDetachResult {
     const entry = this.entries.get(sessionId);
-    if (!entry) return "not_running";
-    const result = entry.session.detachToolCall?.(toolCallId) ?? "not_running";
-    if (result === "detached") entry.lastActivityMs = Date.now();
+    if (entry) {
+      const result = entry.session.detachToolCall?.(toolCallId) ?? "not_running";
+      if (result === "detached") entry.lastActivityMs = Date.now();
+      return result;
+    }
+    const rootEntry = this.rootEntryForChild(sessionId);
+    if (!rootEntry) return "not_running";
+    const result =
+      rootEntry.session.detachSubagentToolCall?.(sessionId, toolCallId) ?? "not_running";
+    if (result === "detached") rootEntry.lastActivityMs = Date.now();
     return result;
+  }
+
+  /**
+   * The tool calls a LOADED session is executing right now (core `Session.listToolCalls`), for a
+   * task monitor: what the Session is doing this instant. An unloaded session has nothing
+   * executing — a resumed entry answers like an unknown id.
+   */
+  listToolCalls(sessionId: string): ToolCallListing[] {
+    const entry = this.entries.get(sessionId);
+    if (entry) return entry.session.listToolCalls?.() ?? [];
+    const rootEntry = this.rootEntryForChild(sessionId);
+    return rootEntry?.session.listSubagentToolCalls?.(sessionId) ?? [];
   }
 
   /** Kills one background command process of a loaded session; false when the session isn't loaded or the id is unknown. */
   killProcess(sessionId: string, processId: string): boolean {
     const entry = this.entries.get(sessionId);
-    if (!entry) return false;
-    const killed = entry.session.killBackgroundCommand?.(processId) ?? false;
-    if (killed) entry.lastActivityMs = Date.now();
+    if (entry) {
+      const killed = entry.session.killBackgroundCommand?.(processId) ?? false;
+      if (killed) entry.lastActivityMs = Date.now();
+      return killed;
+    }
+    const rootEntry = this.rootEntryForChild(sessionId);
+    if (!rootEntry) return false;
+    const killed = rootEntry.session.killSubagentBackgroundCommand?.(sessionId, processId) ?? false;
+    if (killed) rootEntry.lastActivityMs = Date.now();
     return killed;
   }
 
@@ -2537,13 +2584,26 @@ export class SessionManager {
    */
   removeProcess(sessionId: string, processId: string): "removed" | "running" | "not_found" {
     const entry = this.entries.get(sessionId);
-    if (!entry) return "not_found";
-    const info = entry.session.listBackgroundCommands?.().find((p) => p.processId === processId);
+    if (entry) {
+      const info = entry.session.listBackgroundCommands?.().find((p) => p.processId === processId);
+      if (!info) return "not_found";
+      if (info.running) return "running";
+      const removed = entry.session.killBackgroundCommand?.(processId) ?? false;
+      if (!removed) return "not_found";
+      entry.lastActivityMs = Date.now();
+      return "removed";
+    }
+    const rootEntry = this.rootEntryForChild(sessionId);
+    if (!rootEntry) return "not_found";
+    const info = rootEntry.session
+      .listSubagentBackgroundCommands?.(sessionId)
+      .find((p) => p.processId === processId);
     if (!info) return "not_found";
     if (info.running) return "running";
-    const removed = entry.session.killBackgroundCommand?.(processId) ?? false;
+    const removed =
+      rootEntry.session.killSubagentBackgroundCommand?.(sessionId, processId) ?? false;
     if (!removed) return "not_found";
-    entry.lastActivityMs = Date.now();
+    rootEntry.lastActivityMs = Date.now();
     return "removed";
   }
 
@@ -4029,6 +4089,8 @@ export abstract class Sessions {
    * ever report an empty list, so nothing is resurrected just to answer a poll).
    */
   abstract listProcesses(sessionId: string): BackgroundCommandInfo[];
+  /** Executing tool calls of a loaded session (or hosted subagent child). */
+  abstract listToolCalls(sessionId: string): ToolCallListing[];
   /**
    * Refreshes the listen-port probes behind the process list's `serviceUrl` (core
    * `Session.probeBackgroundCommandServices`): called by the processes route before
@@ -4549,6 +4611,7 @@ export class SessionsModule {
     });
     const sessionService = new SessionService({
       root: config.root,
+      createAgent,
       sessions: sessionsRepo,
       manager,
       projectConfig,
@@ -4575,12 +4638,19 @@ export class SessionsModule {
       sandboxBackends: () => sandbox.backends().map((b) => b.name),
       // The Sandbox card's presets, read per view: a rename there reaches the next read.
       sandboxPresets: () =>
-        sandboxPresetsOf(pluginConfig.schema(SANDBOX_GROUP), pluginConfig.get(SANDBOX_GROUP)),
+        sandboxPresetsOf(
+          pluginConfig.schema(SANDBOX_GROUP),
+          pluginConfig.get(SANDBOX_GROUP),
+          resolveTable,
+        ),
       sandboxSwitchOn: () => sandboxEnabledOf(pluginConfig.get(SANDBOX_GROUP)),
       // The default preset's approval mode, while the switch is on.
       sandboxDefaultApproval: () =>
-        sandboxStartOf(pluginConfig.schema(SANDBOX_GROUP), pluginConfig.get(SANDBOX_GROUP))
-          .approvalMode,
+        sandboxStartOf(
+          pluginConfig.schema(SANDBOX_GROUP),
+          pluginConfig.get(SANDBOX_GROUP),
+          resolveTable,
+        ).approvalMode,
     });
     this.manager = manager;
     this.sessionService = sessionService;

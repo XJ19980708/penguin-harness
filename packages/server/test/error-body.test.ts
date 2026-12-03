@@ -55,7 +55,7 @@ describe("normalizeErrorBodyResponse", () => {
   });
 
   it("keeps the message reachable to isImageRejection — the verdict, not just the wording", async () => {
-    const { isImageRejection } = await import("../src/services/vision-detect.js");
+    const { isImageRejection } = await import("@prismshadow/penguin-library-project/vision-detect");
     const response = await normalizeErrorBodyResponse(json(LITELLM_BODY));
     const body = await bodyOf(response);
     expect(isImageRejection(body.error.message)).toBe(true);

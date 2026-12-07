@@ -9,6 +9,78 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "0.2.21",
+    date: "2026-12-04",
+    zh: [
+      "远程机器上的对话可以使用你自己的浏览器：桌面应用的内置浏览器，或你配对的 Chrome。在「机器管理」里把机器更新到本版本即可使用。Agent 浏览器还可以设定固定的页面尺寸。",
+      "自进化工作台改为内置插件，每个 Agent 有自己的 Benchmark；已有的 Benchmark 会在首次启动时迁移过去。",
+      "插件下载的进度显示在右下角的下载面板里；应用中心新增「任务管理器」，显示当前正在运行的内容。",
+      "较旧的 Linux 系统上终端恢复可用，服务端启动时收到连接不再退出，连不上的机器上的对话照常可读，QQ 和微信也能收发图片和文件。",
+    ],
+    en: [
+      "A conversation on a remote machine can use your own browser: the desktop app's built-in browser, or your paired Chrome. Update the machine from Machines to use it. The agent browser can also take a fixed page size.",
+      "The Self-Evolution Workbench now comes as a built-in plugin, and each agent keeps its own Benchmarks; existing Benchmarks move over at the first start.",
+      "Plugin downloads show their progress in a download panel at the bottom right, and the App Center has a Task Manager that shows what is running right now.",
+      "Terminals work again on older Linux systems, the server no longer exits when a connection arrives while it starts, a conversation on an unreachable machine stays readable, and QQ and WeChat carry images and files.",
+    ],
+  },
+  {
+    // A local build: upstream 0.2.20 with 44 upstream commits merged into it. Its version
+    // compares equal to 0.2.20 (the suffix is ignored), so it lists beside 0.2.20.
+    version: "0.2.20-merge4",
+    date: "2026-12-03",
+    zh: [
+      "本地构建：在 0.2.20 上累计同步 44 个上游提交，安装包约 189 MB（此前约 318 MB）。",
+      "服务端内部转发层由 62 个转发文件收敛为直接引用库包，server 与 web 的领域单测迁入对应库包。",
+      "持续集成按受影响包细分，新增每日夜间构建（三平台加浏览器端到端测试）。",
+      "保留本地定制：memsearch 记忆插件、模型错误原文透传、@types/node 与 undici-types 打包资源。",
+    ],
+    en: [
+      "A local build: 44 upstream commits merged on top of 0.2.20, with the installer at about 189 MB (previously about 318 MB).",
+      "The server's internal forwarding layer shrinks from 62 re-export files to direct library imports, and server and web domain tests move into their library packages.",
+      "Continuous integration narrows to affected packages and adds a nightly run across three platforms plus browser end-to-end tests.",
+      "Local customizations stay: the memsearch memory plugin, verbatim provider error bodies, and the @types/node and undici-types packaging assets.",
+    ],
+  },
+  {
+    // A local build: upstream 0.2.20 plus the 18-commit batch that brought it to 42 upstream
+    // commits (plugin admission checks, the domain-library split, the shared web runtime).
+    version: "0.2.20-merge18",
+    date: "2026-12-03",
+    zh: [
+      "本地构建：在 0.2.20 上同步 18 个上游提交（累计 42 个），涵盖插件准入校验与领域库化。",
+      "插件静态解析自身特性并校验随包资源，插件下载显示各步骤进度，新增 task-manager 工作台插件。",
+      "Agent、Project、Workspace、Chat、Session、Dock、Workbench 等领域服务迁入独立库包，Web 共享运行时改为 ESM。",
+      "保留本地定制：memsearch、模型错误原文透传，Windows 文件重命名继续自动重试。",
+    ],
+    en: [
+      "A local build: 18 upstream commits on top of 0.2.20 (42 in total), covering plugin admission checks and the domain-library split.",
+      "Plugins declare their features statically and validate the assets they carry, plugin downloads show each step's progress, and a task-manager workbench plugin is added.",
+      "Agent, Project, Workspace, Chat, Session, Dock and Workbench services move into their own library packages, and the shared web runtime becomes ESM.",
+      "Local customizations stay: memsearch, verbatim provider error bodies, and the Windows rename retry.",
+    ],
+  },
+  {
+    // A local build: the first 22 upstream commits merged onto 0.2.20 (self-evolution workbench
+    // externalized, iframe contribution pages, QQ/WeChat media messages).
+    version: "0.2.20-merge22",
+    date: "2026-12-03",
+    zh: [
+      "本地构建：在 0.2.20 上同步首批 22 个上游提交。",
+      "自我进化工作台改为外部 rsi-workbench 包，评测中心随之从应用内移除。",
+      "插件贡献页面统一用 iframe 渲染；浏览器可通过 hub 接管远程机器上的浏览器。",
+      "QQ 与微信通道支持图片、文件与语音转写；Penguin Go 新增 Nano Banana 2.1。",
+      "修复远程会话重连后的输入框状态、Dock 关闭最后一个标签后回到开始页等一批问题。",
+    ],
+    en: [
+      "A local build: the first 22 upstream commits merged onto 0.2.20.",
+      "The self-evolution workbench becomes the external rsi-workbench package, and the Evaluation Center leaves the app with it.",
+      "Plugin contribution pages render through one iframe, and a browser can be taken over on a remote machine through the hub.",
+      "The QQ and WeChat channels accept images, files and voice transcripts, and Penguin Go adds Nano Banana 2.1.",
+      "Fixes cover the composer after a remote reconnection, the Dock returning to its start page after the last tab closes, and more.",
+    ],
+  },
+  {
     version: "0.2.20",
     date: "2026-11-26",
     zh: [

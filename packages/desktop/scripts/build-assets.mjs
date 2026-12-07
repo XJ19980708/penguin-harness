@@ -52,6 +52,9 @@ for (const required of [launcherModule, path.join(distDir, "pty-payload.js")]) {
 // (`<app>/plugins/package.json` + `plugins/node_modules/<name>/…`; the server's
 // plugin/loader.ts looks one directory above `dist/`). The packages as npm publishes
 // them, installed by npm (scripts/build-plugins.mjs), from its content cache when unchanged.
+// This app ships for one machine, so the pack is host-only: agent-state-git carries this
+// platform's native Git alone, without the other platforms' archives or the sources copies.
+process.env.PENGUIN_PLUGIN_HOST_ONLY = "1";
 const { buildBuiltinPlugins, stagePrefix } = await import(
   pathToFileURL(path.resolve(pkgDir, "..", "..", "scripts", "build-plugins.mjs")).href
 );

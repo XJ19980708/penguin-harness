@@ -25,6 +25,22 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     ],
   },
   {
+    // A local build: upstream 0.2.21 with its release batch merged in, packed host-only. Its
+    // version compares equal to 0.2.21 (the suffix is ignored), so it lists beside 0.2.21.
+    version: "0.2.21-merge6",
+    date: "2026-12-07",
+    zh: [
+      "本地构建：同步上游 0.2.21 的 8 个提交——远程机器可用你自己的浏览器、Agent 浏览器可设页面尺寸、自进化工作台改为内置插件。",
+      "插件打包只带本机平台的 Git，镜像不再重复携带同一份插件负载；插件构建加了超时与重试，工具链偶发卡死时自动重跑。",
+      "保留本地定制：memsearch 记忆插件、模型错误原文透传、@types/node 与 undici-types 打包资源。",
+    ],
+    en: [
+      "A local build: the 8 commits of upstream 0.2.21 — your own browser on remote machines, a page size for the agent browser, and the Self-Evolution Workbench as a built-in plugin.",
+      "The plugin pack carries only this machine's Git, so the image no longer ships a second copy of the same plugin payload; a plugin build now times out and retries when the toolchain stalls.",
+      "Local customizations stay: the memsearch memory plugin, verbatim provider error bodies, and the @types/node and undici-types packaging assets.",
+    ],
+  },
+  {
     // A local build: upstream 0.2.20 with 44 upstream commits merged into it. Its version
     // compares equal to 0.2.20 (the suffix is ignored), so it lists beside 0.2.20.
     version: "0.2.20-merge4",

@@ -13,6 +13,14 @@ import { TABLE, keptFiles, windowsSubfolder } from "../layout.ts";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const cache = process.env.DUGITE_CACHE_DIR || path.join(root, "node_modules/.cache/dugite");
 const out = path.join(root, "dist/native");
+const sourcesOut = path.join(root, "dist/sources");
+/**
+ * `1`: this pack carries the host platform's Git only — no other platform's archive, no source
+ * copies. A build that ships one app for one machine sets it (packages/desktop/scripts/
+ * build-assets.mjs); the npm-published package, and a release, leave it unset and carry every
+ * platform plus the sources a GPL binary must travel with.
+ */
+const hostOnly = process.env.PENGUIN_PLUGIN_HOST_ONLY === "1";
 
 async function checksum(file) {
   const hash = createHash("sha256");
@@ -100,7 +108,7 @@ export async function stageTarget(target) {
 }
 
 async function stageSources(releaseArchive) {
-  const legal = path.join(root, "dist/sources");
+  const legal = sourcesOut;
   await fs.mkdir(legal, { recursive: true });
   const included = sources.filter((source) => releaseArchive || !source.releaseOnly);
   for (const source of included) {
@@ -131,6 +139,18 @@ async function stageSources(releaseArchive) {
   }
 }
 
+/**
+ * Leaves only `target`'s archive in `dist/native`, and no `dist/sources`: what an earlier full
+ * pack left in this working tree must not ride along in a host-only one.
+ */
+async function pruneTo(target) {
+  for (const name of await fs.readdir(out).catch(() => [])) {
+    if (name !== target + ".tar")
+      await fs.rm(path.join(out, name), { recursive: true, force: true });
+  }
+  await fs.rm(sourcesOut, { recursive: true, force: true });
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [option, destination] = process.argv.slice(2);
   if (option === "--release-sources" && destination) {
@@ -138,9 +158,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } else {
     if (option && option !== "--host")
       throw new Error("Expected --host or --release-sources <archive>");
-    const targets =
-      option === "--host" ? [process.platform + "-" + process.arch] : Object.keys(TABLE);
+    const host = process.platform + "-" + process.arch;
+    if (hostOnly) await pruneTo(host);
+    const targets = option === "--host" || hostOnly ? [host] : Object.keys(TABLE);
     for (const target of targets) await stageTarget(target);
-    if (!option) await stageSources();
+    if (!option && !hostOnly) await stageSources();
   }
 }

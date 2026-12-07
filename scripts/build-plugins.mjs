@@ -66,7 +66,15 @@ import { offlineCandidates, stageOfflineArchives } from "./lib/offline-archives.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const COMPLETE = ".complete";
 /** Folded into the cache key: bump when what this script WRITES changes, not only what it reads. */
-const PACK_FORMAT = 16;
+const PACK_FORMAT = 17;
+/**
+ * A plugin build's deadline, and how many times a build that overruns it is rerun. esbuild's
+ * emit intermittently stops making progress under a cmd.exe wrapper on Windows and never exits;
+ * the wrapper's tree is killed and the one plugin rebuilt, rather than failing the whole prefix.
+ */
+const BUILD_TIMEOUT_MS = 180_000;
+const BUILD_RETRIES = 3;
+export { BUILD_RETRIES, BUILD_TIMEOUT_MS };
 /** The prefix's own manifest: npm needs one above `node_modules`, and it is ours, never a package's. */
 const PREFIX_MANIFEST = { name: "penguin-builtin-plugins", private: true, version: "0.0.0" };
 /**
@@ -249,7 +257,10 @@ export async function buildBuiltinPlugins({ log = () => {}, root = ROOT, env = p
     shipped: builtinNames,
   });
   const h = createHash("sha256").update(`pack ${PACK_FORMAT}\0`);
-  h.update(process.env.PENGUIN_RELEASE_TAG || "").update("\0");
+  h.update(env.PENGUIN_RELEASE_TAG || "").update("\0");
+  // A host-only pack (agent-state-git's native/sources trimmed to this machine) is a different
+  // prefix from a full one: both must never share a cache entry.
+  h.update(env.PENGUIN_PLUGIN_HOST_ONLY === "1" ? "host-only" : "all-platforms").update("\0");
   h.update(lockCacheInput(lock, closure)).update("\0");
   for (const plugin of [...plugins, ...offline]) {
     h.update(plugin.name).update("\0");
@@ -308,7 +319,10 @@ export async function buildBuiltinPlugins({ log = () => {}, root = ROOT, env = p
       for (const plugin of plugins) {
         // The package's own build, then the package as npm would publish it (`files` honored,
         // `workspace:` ranges rewritten) — nothing this script decides.
-        await run("pnpm", ["--filter", plugin.name, "run", "build"], root, env);
+        await run("pnpm", ["--filter", plugin.name, "run", "build"], root, env, {
+          timeoutMs: BUILD_TIMEOUT_MS,
+          retries: BUILD_RETRIES,
+        });
         await run("pnpm", ["pack", "--pack-destination", packed], plugin.dir, env);
         const tarball = (await fsp.readdir(packed)).find(
           (f) => f.endsWith(".tgz") && !tarballs.some((t) => path.basename(t) === f),
@@ -414,7 +428,10 @@ export async function buildBuiltinPlugins({ log = () => {}, root = ROOT, env = p
         build: (plugin) =>
           packedByDirectory.has(plugin.dir)
             ? undefined
-            : run("pnpm", ["--filter", plugin.name, "run", "build"], root, env),
+            : run("pnpm", ["--filter", plugin.name, "run", "build"], root, env, {
+                timeoutMs: BUILD_TIMEOUT_MS,
+                retries: BUILD_RETRIES,
+              }),
         pack: async (dir, into) => {
           const existing = packedByDirectory.get(dir);
           if (existing) {

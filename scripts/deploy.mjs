@@ -59,7 +59,8 @@ import { checkoutFacts, originUrl } from "./build-git-stamp.mjs";
 import { compilePushBundle, pushBundleOptions } from "./push-bundle.mjs";
 import { FAR_SIDE_SCRIPTS } from "./far-side-scripts.mjs";
 import { MARKET_COVERS_NAME, MARKET_COVERS_SOURCE, marketCoverFiles } from "./market-covers.mjs";
-import { buildBuiltinPlugins } from "./build-plugins.mjs";
+import { BUILD_RETRIES, BUILD_TIMEOUT_MS, buildBuiltinPlugins } from "./build-plugins.mjs";
+import { run } from "./lib/run-command.mjs";
 import { shippedCliPackages } from "./gen-cli-modules.mjs";
 import { archiveName, packArchive, prefixPackages } from "./asset-archives.mjs";
 import { nodeTypesPayload, typescriptPayload } from "./typescript-payload.mjs";
@@ -274,12 +275,12 @@ async function compileEntry(entry, outfile) {
   // So are the tables the CLI's shipped modules boot against (a plugin's `cli-ifaces.json`,
   // which the CLI bundle inlines): each is written by its plugin's own build, rerun here so a
   // push never carries the one an earlier build left.
-  const windows = process.platform === "win32";
   for (const name of shippedCliPackages(path.join(ROOT, "packages", "cli"))) {
-    execFileSync(windows ? "pnpm.cmd" : "pnpm", ["--filter", name, "run", "build"], {
-      cwd: ROOT,
-      stdio: "inherit",
-      shell: windows,
+    // The deadline-and-retry a plugin build gets in build-plugins.mjs: the toolchain's emit
+    // intermittently stops making progress under a cmd.exe wrapper on Windows.
+    await run("pnpm", ["--filter", name, "run", "build"], ROOT, process.env, {
+      timeoutMs: BUILD_TIMEOUT_MS,
+      retries: BUILD_RETRIES,
     });
   }
   for (const pkg of ["server", "cli"]) {
@@ -433,6 +434,15 @@ async function readNativeAssets() {
   const { byPackage, loose } = await prefixPackages(built.dir, built.files, "plugins");
   files["archives/plugins.tgz"] = await packArchive(loose);
   for (const [pkg, entries] of byPackage) {
+    // A host-only image (the desktop app's `image` step) installs onto a program that carries
+    // this plugin itself — its own plugins prefix — and the loader falls back to it there.
+    // Packing it again put a second ~85 MB copy of its Git payload in every desktop image. The
+    // npm channel's carried store has no such prefix in the tarball, so only a host-only image
+    // may drop it.
+    if (process.env.PENGUIN_PLUGIN_HOST_ONLY === "1" && pkg === "@penguinharness/agent-state-git") {
+      log(`plugin ${pkg}: left out of the pushed image (the program carries it)`);
+      continue;
+    }
     files[`archives/${archiveName("plugins.", pkg)}`] = await packArchive(entries);
   }
   // The skill/hook plugin LIBRARY this build was made with. Without it the target reads the

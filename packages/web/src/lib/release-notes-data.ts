@@ -9,6 +9,24 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    // A local build: upstream 0.2.22 with its 51-commit release batch merged in, packed host-only.
+    // Its version compares equal to 0.2.22 (the suffix is ignored), so it lists beside 0.2.22.
+    version: "0.2.22-merge7",
+    date: "2026-12-10",
+    zh: [
+      "本地构建：同步上游 0.2.22 的 51 个提交——插件一次安装完成、应用与插件的全彩图标、Agent 做的应用即插件包、远程机器离线遮罩。",
+      "上游移除了插件市场封面图机制，改为统一封面；打包校验相应改为只核对文档包。",
+      "偏好同步新增背景预设、背景预设透明度与插件市场视图三项，都会跟随账号。",
+      "保留本地定制：memsearch 记忆插件、模型错误原文透传、插件打包只带本机平台并带超时重试。",
+    ],
+    en: [
+      "A local build: the 51 commits of upstream 0.2.22 — plugins install in one run, full-colour icons for apps and plugins, agent-built apps as plugin packages, and a cover while a remote machine is away.",
+      "Upstream removed the plugin market cover images in favour of one calm cover, so the packaging check now verifies only the docs bundle.",
+      "Preference sync adds the background preset, its opacity and the plugin market view, each following the account.",
+      "Local customizations stay: the memsearch memory plugin, verbatim provider error bodies, and plugin packing for this machine's platform only with a build timeout and retry.",
+    ],
+  },
+  {
     version: "0.2.22",
     date: "2026-12-10",
     zh: [

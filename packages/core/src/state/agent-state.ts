@@ -753,9 +753,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * The `tools.mcpServers` entries installing `plugin` writes: its servers in manifest order, each
- * carrying the plugin's name as provenance and with `${PLUGIN_ROOT}` replaced by the package's
- * directory on this machine — the one reference resolved at install time; the `${KEY}` vault
- * references stay as written.
+ * carrying the plugin's name as provenance (and its npm version, for display) and with
+ * `${PLUGIN_ROOT}` replaced by the package's directory on this machine — the one reference
+ * resolved at install time; the `${KEY}` vault references stay as written.
  */
 export function pluginMcpServerEntries(plugin: LibraryPlugin): MCPServerConfig[] {
   const rooted = plugin.mcpServers.some((server) =>
@@ -770,6 +770,7 @@ export function pluginMcpServerEntries(plugin: LibraryPlugin): MCPServerConfig[]
   return plugin.mcpServers.map((server) => ({
     name: server.name,
     plugin: plugin.name,
+    ...(plugin.version !== "" ? { pluginVersion: plugin.version } : {}),
     config:
       dir === undefined
         ? server.config
@@ -944,6 +945,11 @@ export async function listInstalledMcpServers(
       name: raw.name,
       config: raw.config,
       ...(typeof raw.plugin === "string" ? { plugin: raw.plugin } : {}),
+      ...(typeof raw.plugin === "string" &&
+      typeof raw.pluginVersion === "string" &&
+      raw.pluginVersion !== ""
+        ? { pluginVersion: raw.pluginVersion }
+        : {}),
     };
     const refs = readsVaultReferences(entry) ? collectVaultRefs(entry.config) : [];
     servers.push({
@@ -1003,6 +1009,9 @@ async function readHookManifest(dir: string): Promise<HookManifest | null> {
       ? { description_zh: manifest.description_zh }
       : {}),
     version: typeof manifest.version === "string" ? manifest.version : "",
+    ...(typeof manifest.plugin_version === "string" && manifest.plugin_version !== ""
+      ? { plugin_version: manifest.plugin_version }
+      : {}),
     stop: readHookCommands(dir, manifest.stop),
     pre_tool_use: readHookCommands(dir, manifest.pre_tool_use),
     user_prompt: readHookCommands(dir, manifest.user_prompt),

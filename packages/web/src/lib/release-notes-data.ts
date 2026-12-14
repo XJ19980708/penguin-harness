@@ -9,6 +9,23 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    // A local build: the same source as 0.2.22-merge8, repacked from the main checkout with the
+    // Keenable Search plugin's interface table confirmed present. Its version compares equal to
+    // 0.2.22 (the suffix is ignored), so it lists beside 0.2.22.
+    version: "0.2.22-merge9",
+    date: "2026-12-14",
+    zh: [
+      "本地构建：与 0.2.22-merge8 同一份源码重新打包，并确认可选的 Keenable Search 插件随包完整发出。",
+      "插件市场列表与给 Agent 安装插件不再因为缺一张接口表而一直加载或报错。",
+      "保留本地定制：主题底纹层、memsearch 记忆插件、模型错误原文透传。",
+    ],
+    en: [
+      "A local build: the same source as 0.2.22-merge8, repacked, with the opt-in Keenable Search plugin confirmed to ship complete.",
+      "The plugin market list and installing plugins for an agent no longer load forever or fail over one missing interface table.",
+      "Local customizations stay: the theme texture layer, the memsearch memory plugin and verbatim provider error bodies.",
+    ],
+  },
+  {
     // A local build: upstream 0.2.22 plus the 56 commits that followed it, packed host-only.
     // Its version compares equal to 0.2.22 (the suffix is ignored), so it lists beside 0.2.22.
     version: "0.2.22-merge8",

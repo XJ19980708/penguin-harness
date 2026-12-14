@@ -9,6 +9,30 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    // A local build: upstream 0.2.22 plus the 56 commits that followed it, packed host-only.
+    // Its version compares equal to 0.2.22 (the suffix is ignored), so it lists beside 0.2.22.
+    version: "0.2.22-merge8",
+    date: "2026-12-14",
+    zh: [
+      "本地构建：同步上游 0.2.22 之后的 56 个提交。输入框里贴很多张图不再卡死标签页或发不出去；没有 Project 时显示空状态，不再一直转圈。",
+      "桌面应用更新前会先停掉本次安装的所有进程，避免旧进程占着文件。首次启动不再索要权限，CPU 与内存采集改为可选项。",
+      "会话输入框支持 Markdown 高亮，发送的内容与输入的完全一致。浏览器起始页显示各站点自己的图标。",
+      "CLI 在模型跑不起来时立刻说明，并给出修复用的命令。模型的 max_tokens 预设为 128000，并按模型自身的输出上限收敛。",
+      "新增可选的 Keenable Search 插件；应用有了一个更好看的默认图标；Windows 上移动旧版顶层 Project 时，内部的路径会跟着重定位。",
+      "内置 ripgrep 的 PATH 兜底；依赖安全告警已清空。",
+      "保留本地定制：主题底纹层、memsearch 记忆插件、模型错误原文透传、安装镜像只带本机平台的原生 Git。",
+    ],
+    en: [
+      "A local build: the 56 commits that followed upstream 0.2.22. Pasting many images into the composer no longer freezes the tab or fails the send, and having no Project shows an empty state instead of loading forever.",
+      "The desktop app stops every process of its own install before updating, so no old process holds a file. A first launch asks for no permissions, and CPU and memory collection is opt-in.",
+      "The conversation composer highlights Markdown and sends exactly what was typed. The browser start page shows each site's own icon.",
+      "The CLI says at once when its model cannot run, with the command that fixes it. Models seed max_tokens at 128000 and clamp it by the model's own output cap.",
+      "An opt-in Keenable Search plugin is new, apps have a nicer default icon, and moving a legacy top-level Project on Windows relocates the paths inside it.",
+      "A bundled ripgrep PATH fallback, and the open dependency alerts are cleared.",
+      "Local customizations stay: the theme texture layer, the memsearch memory plugin, verbatim provider error bodies, and an install image carrying only this machine's native Git.",
+    ],
+  },
+  {
     // A local build: upstream 0.2.22 with its 51-commit release batch merged in, packed host-only.
     // Its version compares equal to 0.2.22 (the suffix is ignored), so it lists beside 0.2.22.
     version: "0.2.22-merge7",

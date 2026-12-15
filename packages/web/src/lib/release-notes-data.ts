@@ -9,6 +9,24 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    // A local build: upstream 0.2.22 plus the 39 commits that followed it, packed host-only.
+    // Its version compares equal to 0.2.22 (the suffix is ignored), so it lists beside 0.2.22.
+    version: "0.2.22-merge10",
+    date: "2026-12-15",
+    zh: [
+      "本地构建：同步上游 0.2.22 之后的 39 个提交。文件预览与工作区可直接播放视频和音频，下载支持流式与断点续传并集中到一个下载面板；回复、工具输出、提示行和自己消息里的网页链接都能用内置浏览器打开，Agent 的浏览器支持校验点击与输入，并可由人接管。",
+      "Web 界面：停止的回合旁新增编辑按钮；上下文面板不再遮挡阈值确认；历史记录一次只加载约 16 MB，其余按需点击“加载更早”；1024 px 宽度下成本中心不再被截断，费用最多显示三位小数。",
+      "模型与安全：内置目录新增 DeepSeek V4.1 Flash 1214 的 OpenRouter 与 TokenDance 条目并按非高峰时段计价；收紧 Chrome 中继策略、飞书凭据测试与 bwrap 沙箱配置，服务端文件路由限制在所属目录内，插件安装只写入有变化的文件，删除会话或 Project 不再因无权限文件而失败。",
+      "保留本地定制：主题底纹层、memsearch 记忆插件、模型错误原文透传；安装镜像仍只带本机平台的原生 Git，并重新解析依赖锁文件保持工作区一致。",
+    ],
+    en: [
+      "A local build: the 39 commits that followed upstream 0.2.22. File previews and the workspace play video and audio inline, downloads are streamed and resumable in one panel, and web links in replies, tool output, notice lines and your own messages open in the built-in browser. The agent's browser verifies clicks and typing and can be taken over by hand.",
+      "Web interface: a stopped turn gets an Edit button beside Retry, the context panel no longer covers its threshold confirmation, long history loads about 16 MB at a time with the rest behind Load earlier, and the Cost Center no longer cuts anything off at 1024 px and shows costs with at most three decimals.",
+      "Models and security: catalog rows for DeepSeek V4.1 Flash 1214 on OpenRouter and TokenDance with off-peak pricing; the Chrome relay policy, Feishu credential test and bwrap confinement are tightened, server file routes stay inside their folders, plugin installs write only changed files, and deleting a chat or Project no longer fails on files the server may not remove.",
+      "Local customizations stay: the theme texture layer, the memsearch memory plugin and verbatim provider error bodies; the install image still carries only this platform's native Git, and the dependency lockfile is re-resolved to keep the workspace consistent.",
+    ],
+  },
+  {
     // A local build: the same source as 0.2.22-merge8, repacked from the main checkout with the
     // Keenable Search plugin's interface table confirmed present. Its version compares equal to
     // 0.2.22 (the suffix is ignored), so it lists beside 0.2.22.

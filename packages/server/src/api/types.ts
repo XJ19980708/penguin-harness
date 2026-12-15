@@ -231,6 +231,7 @@ import type {
   UsageModelSeries,
   UsageModelTotals,
   UsageModelTotal,
+  UsageSessionResponse,
   UsageResponse,
   UsageSeriesPoint,
   UsageToolRow,
@@ -435,6 +436,8 @@ import type {
   BuiltinBrowserAction,
   BuiltinBrowserLoadWarning,
   BuiltinBrowserMetrics,
+  BuiltinBrowserPointer,
+  BuiltinBrowserPointerKind,
   BuiltinBrowserServerEvent,
   BuiltinBrowserTab,
   BuiltinBrowserTabMetrics,
@@ -510,6 +513,18 @@ export interface UiPrefs {
    * everywhere else.
    */
   browserBackend?: BrowserBackend;
+  /**
+   * "Let me use the browser while the Agent drives" (default off). Written only through PUT
+   * /api/builtin-browser/user-input, a person's own gesture (PUT /api/me/prefs refuses it), so an
+   * agent's token cannot lift the block on the user's input or take it away.
+   */
+  browserAllowWhileDriving?: boolean;
+  /**
+   * Where a plain click on a web link in a conversation opens in the desktop app: the built-in
+   * browser (absent, the default) or the system's default browser. Written only through PUT
+   * /api/builtin-browser/links (PUT /api/me/prefs refuses it).
+   */
+  browserLinks?: "builtin" | "system";
   // ----- The Settings pages' preferences, which follow the account to every browser. Each is
   // the value the Web App keeps in that browser's cache (see its lib/account-sync), validated on
   // write by services/account-settings.ts for shape only: the Web App decides what a value
@@ -755,6 +770,7 @@ export type {
   UsageModelSeries,
   UsageModelTotals,
   UsageModelTotal,
+  UsageSessionResponse,
   UsageResponse,
   UsageSeriesPoint,
   UsageToolRow,
@@ -769,6 +785,8 @@ export type {
   BuiltinBrowserAction,
   BuiltinBrowserLoadWarning,
   BuiltinBrowserMetrics,
+  BuiltinBrowserPointer,
+  BuiltinBrowserPointerKind,
   BuiltinBrowserServerEvent,
   BuiltinBrowserTab,
   BuiltinBrowserTabMetrics,
@@ -1001,6 +1019,10 @@ export type {
   BrowserExtensionPairingResponse,
   BrowserExtensionsResponse,
   BrowserLinkCapabilities,
+  BrowserLinks,
+  BrowserLinksResponse,
+  BrowserUserInputResponse,
+  BuiltinBrowserControl,
   BuiltinBrowserCookieSkip,
   BuiltinBrowserCookieSkipReason,
   BuiltinBrowserDialog,
@@ -1013,6 +1035,7 @@ export type {
   BuiltinBrowserImportResult,
   BuiltinBrowserImportSource,
   BuiltinBrowserImportSourcesResponse,
+  BuiltinBrowserLease,
   BuiltinBrowserScanResult,
   BuiltinBrowserScreenshot,
   BuiltinBrowserSettings,
@@ -1020,6 +1043,7 @@ export type {
   BuiltinBrowserTabsResponse,
   BuiltinBrowserUnavailableReason,
   BuiltinBrowserViewportResult,
+  BuiltinBrowserWaitResult,
   DesktopBrowserEvent,
   DesktopBrowserEventMessage,
 } from "@prismshadow/penguin-library-machine";
@@ -1066,6 +1090,7 @@ export type {
   SessionContextResponse,
   SessionCreateRequest,
   SessionCreateResponse,
+  SessionDeleteResponse,
   SessionForkRequest,
   SessionForkResponse,
   SessionPatchRequest,
@@ -1105,6 +1130,7 @@ export type {
 export type {
   ProjectCreateRequest,
   ProjectCreateResponse,
+  ProjectDeleteResponse,
   ProjectUpdateRequest,
   ProjectUpdateResponse,
   ProjectsResponse,
@@ -1126,6 +1152,9 @@ export type {
 } from "@prismshadow/penguin-library-session/archived-sessions-service";
 
 export type { SessionResponse } from "@prismshadow/penguin-library-session/session";
+
+export type { SkippedCode, SkippedPath } from "@prismshadow/penguin-library-http/remove-tree";
+export type { SkippedPaths } from "@prismshadow/penguin-library-http/skipped-paths";
 
 export type { InstallResponse } from "@prismshadow/penguin-library-setting/install-routes";
 

@@ -9,6 +9,24 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    // A local build: upstream 0.2.22 plus the 13 commits that followed it, packed host-only.
+    // Its version compares equal to 0.2.22 (the suffix is ignored), so it lists beside 0.2.22.
+    version: "0.2.22-merge11",
+    date: "2026-12-16",
+    zh: [
+      "本地构建：同步上游 0.2.22 之后的 13 个提交。思考等级选择器只列出各模型自身能区分的档位；用量与费用按模态分别统计与计价；图片生成支持参考图。",
+      "内置模型目录新增 GPT-6.3 Astra（OpenAI 与 OpenRouter）；steering 消息显示为普通用户消息气泡；有声应用可点击喇叭静音；账号旁新增更新按钮，更新后显示一次性提示。",
+      "插件与桌面：打开 Agent 设置里的插件页不再反复读取；桌面应用内可直接选择“在文件夹中显示”；Keenable Search 插件移出仓库（迁至 PenguinHarness Apps），不再随产品发布；统一了 monorepo 的 tsconfig 与 vitest 配置。",
+      "保留本地定制：主题底纹层、memsearch 记忆插件、模型错误原文透传；依赖里 @types/hast 的双版本再次收敛到 3.0.5，安装镜像仍只带本机平台的原生 Git。",
+    ],
+    en: [
+      "A local build: the 13 commits that followed upstream 0.2.22. Thinking-level pickers list only the levels each model tells apart, usage and costs are tracked and priced by modality, and image generation accepts reference images.",
+      "The built-in catalog gains GPT-6.3 Astra on OpenAI and OpenRouter; steering messages show as ordinary user bubbles; apps that make sound show a speaker that mutes them; the account menu gains an update button and a one-time notice after updating.",
+      "Plugins and desktop: opening the Plugins tab in agent settings no longer rereads everything; Show in folder appears inside the desktop app window; Keenable Search moves out of the repository to PenguinHarness Apps and no longer ships with the product; monorepo tsconfig and vitest configs are unified.",
+      "Local customizations stay: the theme texture layer, the memsearch memory plugin and verbatim provider error bodies; the duplicate @types/hast lockfile entries are collapsed to 3.0.5 again, and the install image still carries only this platform's native Git.",
+    ],
+  },
+  {
     // A local build: upstream 0.2.22 plus the 39 commits that followed it, packed host-only.
     // Its version compares equal to 0.2.22 (the suffix is ignored), so it lists beside 0.2.22.
     version: "0.2.22-merge10",

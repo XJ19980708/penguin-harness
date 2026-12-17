@@ -9,6 +9,24 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    // A local build: upstream 0.2.23 plus the 28 commits that led to it, packed host-only.
+    // Its version compares equal to 0.2.23 (the suffix is ignored), so it lists beside 0.2.23.
+    version: "0.2.23-merge12",
+    date: "2026-12-17",
+    zh: [
+      "本地构建：同步上游 0.2.23 的 28 个提交。Agent 操作浏览器时可在悬浮卡片上点「接管」，用完再点「交还给 Agent」；下载面板悬浮在右下角并支持续传，文件浏览可直接播放视频和音频。",
+      "插件与备份：插件市场安装前即显示图标并默认启用镜像，插件安装可中途取消并精确回滚；「设置 › 服务器 › 备份与迁移」可按部分备份与恢复；模型目录更新了 OpenRouter 与 TokenDance 条目。",
+      "界面与输入：输入图片存入会话暂存区并在 Trace 中记录引用，实时流以链接形式发送会话图片，新增「上传原始图片」账号级设置；进入会话时光标自动落到输入框；浏览器页面脚本运行在隔离世界，Agent 浏览器支持元素引用扫描。",
+      "保留本地定制：主题底纹层、memsearch 记忆插件、模型错误原文透传、Windows 文件移动重试；依赖里 @types/hast 的双版本收敛到 3.0.5，安装镜像仍只带本机平台的原生 Git。",
+    ],
+    en: [
+      "A local build: the 28 commits of upstream 0.2.23. When the agent drives the browser, select Take control on the floating card and Hand back to Agent when done; downloads float in the bottom-right corner and can resume, and Files plays video and audio directly.",
+      "Plugins and backup: the market shows icons before installation and uses download mirrors by default, a plugin install can be cancelled midway with an exact rollback, Backup & move backs up and restores by part, and the model catalog updates OpenRouter and TokenDance rows.",
+      "Interface and input: input images land in the Session scratchpad and are recorded as references in the Trace, the live stream sends a conversation's images as links, Upload original images is a per-account setting, the keyboard lands in the composer on entering a Session, and page scripts run in an isolated world while browser scans can reference elements.",
+      "Local customizations stay: the theme texture layer, the memsearch memory plugin, verbatim provider error bodies and the Windows file-move retry; the duplicate @types/hast lockfile entries are collapsed to 3.0.5 again, and the install image still carries only this platform's native Git.",
+    ],
+  },
+  {
     version: "0.2.23",
     date: "2026-12-16",
     zh: [

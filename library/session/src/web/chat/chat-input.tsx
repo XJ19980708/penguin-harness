@@ -58,8 +58,9 @@
  * an empty composer shows Stop (abort), and typing turns that same button into Send, which
  * follows the remembered mid-run send mode — steer (delivered between turns as a
  * [user_steering] user message) or queue-as-follow-up — chosen from the "+" menu's settings
- * row (available in draft state too, persisted in localStorage); sending is disabled with a
- * reason shown while compacting.
+ * rows (available in draft state too, a preference of the account); sending is disabled with a
+ * reason shown while compacting. The same rows hold "Upload original images", which decides how
+ * the images picked next are sent (upload-original.ts).
  * The toolbar is a single left/right row: settings controls left (scrolling horizontally when
  * the card is too narrow), status + model + the action button right (never shrinking), so a
  * phone viewport never pushes the action button off-screen.
@@ -119,6 +120,7 @@ import {
   ICONS,
   ICON_SIZE,
   MenuSelect,
+  MenuToggleRow,
   Notice,
   MenuTitle,
   PickerList,
@@ -150,6 +152,7 @@ import {
   splitDroppedFiles,
   useAgentAvatarSrc,
   useAuth,
+  useKeepCornerClear,
   useLocale,
 } from "@prismshadow/penguin-web/internal";
 import {
@@ -202,6 +205,7 @@ import {
 
 import { isStopAction, midRunAction } from "./composer-send";
 import { composerNotice } from "./composer-notice";
+import { useComposerAutoFocus } from "./composer-autofocus";
 import { RefusedHandoffNotice } from "./refused-handoff-notice";
 import { FileDropZone } from "./drop-zone";
 import { ContextGauge } from "./context-gauge";
@@ -209,6 +213,7 @@ import { ContextGauge } from "./context-gauge";
 import { ReferenceChip } from "./reference-chip";
 import { readSteerMode, writeSteerMode } from "./steer-mode";
 import type { SteerMode } from "./steer-mode";
+import { imageQualityOf, useUploadOriginal } from "./upload-original";
 import { QueuedSteering } from "./queued-steering";
 
 /**
@@ -320,6 +325,25 @@ function SteerModeRow({
 }
 
 /**
+ * "Upload original images", the "+" menu's second settings row: the image glyph, the name with
+ * its "?" and a switch, in the shared menu toggle row. What turning it on changes sits behind the
+ * "?" (a tap opens it on a touch screen); a tap on the name flips the switch. A click commits at
+ * once and keeps the menu open (a setting, not an action); it is settable before and during a
+ * run and applies to the images picked after it.
+ */
+function UploadOriginalRow({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <MenuToggleRow
+      glyph={ICONS.image}
+      label={S.chat.uploadOriginal}
+      info={S.chat.uploadOriginalInfo}
+      checked={on}
+      onChange={onChange}
+    />
+  );
+}
+
+/**
  * Multi-select skills dropdown (bottom toolbar, after approval mode): the book icon in the +
  * button's square, the selected count on its corner (none at 0); the menu body is the
  * shared SkillPickList (search box + toggle rows), without its bulk row — picking skills to send
@@ -387,7 +411,7 @@ interface PlusMenuItem {
 /**
  * The composer's "+" extension menu: a general-purpose entry point for input add-ons (goal
  * mode today; future modes, plugins, apps, files slot in as further items) plus input
- * settings (`footer`, currently the mid-run send mode row). Data-driven — the caller passes
+ * settings (`footer`: the mid-run send mode and "Upload original images" rows). Data-driven — the caller passes
  * the item list and footer; the menu itself knows nothing about the entries. The button is
  * never disabled: settings must stay reachable during a run, so unavailable *items* gray out
  * individually instead.
@@ -436,8 +460,9 @@ interface SlashCommand {
  * The upload caps are not compiled in here: they are admin-settable and arrive on `/api/me` (see
  * state/auth uploadLimits), so the tray's intake check and the server's cannot drift apart and the
  * toast can name the number actually in force. The attachments themselves live in an
- * AttachmentTray (lib/attachment-tray): each image is normalized off the main thread and every
- * attachment uploads on its own before the message that names it.
+ * AttachmentTray (lib/attachment-tray): each image is prepared off the main thread — normalized,
+ * or at original quality with "Upload original images" on — and every attachment uploads on its
+ * own before the message that names it.
  */
 
 /** The toast for a batch the tray did not take all of. */
@@ -892,6 +917,7 @@ export function ChatInput({
   /** Saves a preset's approval mode and sandbox together; a returned promise keeps the permission button's pick on screen until the save settles. */
   onChangePermission: (pick: PermissionPick) => void | Promise<unknown>;
   modeSaving: boolean;
+  /** Take the keyboard each time the composer comes on screen, under the rules of composer-autofocus.ts. */
   autoFocus?: boolean;
   /** Agent list of the current Project: the `/agent` command's candidates (without any, the command isn't offered). */
   agents: AgentSummary[];
@@ -1043,6 +1069,13 @@ export function ChatInput({
   // Cursor position (tracked via onChange/onSelect): the slash menu matches the token at the caret.
   const [caret, setCaret] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // The composer, its notices and its send button are never under the corner's progress cards
+  // and download window: the corner column stands above it where they would meet.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useKeepCornerClear(rootRef);
+  // Takes the keyboard each time the composer comes on screen, not only when it mounts: see
+  // composer-autofocus.ts for why the textarea's own `autoFocus` never fired for a Session.
+  useComposerAutoFocus(textareaRef, autoFocus === true);
   // Shell-style ↑/↓ history recall state (null = not navigating); ended by the text-mismatch effect below.
   const historyNavRef = useRef<HistoryStep["nav"]>(null);
   // Short placeholder on narrow screens: a long hint would wrap and get clipped in a single-line textarea.
@@ -1063,8 +1096,8 @@ export function ChatInput({
   // Goal mode (engaged via the "+" menu or /goal): the text body becomes the objective. It is
   // exclusive with a staged /agent or /model switch (engaging either clears the other). Attached
   // images and selected skills ride the round-1 message exactly as in a normal send: the images
-  // as image input (path lines only on a model without vision), the skills as a [use_skills]
-  // block. Later rounds restate the objective text alone.
+  // as image input (saved to the scratchpad and named by path lines, which is all a model
+  // without vision gets), the skills as a [use_skills] block. Later rounds restate the objective text alone.
   const [goalOn, setGoalOn] = useState(initialGoal === true);
   const [goalBudgetText, setGoalBudgetText] = useState("");
   const [goalBudgetOpen, setGoalBudgetOpen] = useState(false);
@@ -1222,6 +1255,9 @@ export function ChatInput({
     setSteerModeState(mode);
     writeSteerMode(mode);
   };
+  // "Upload original images" (upload-original.ts): how the images picked from now on are sent,
+  // a preference of the account switched in the same settings rows.
+  const [uploadOriginal, setUploadOriginal] = useUploadOriginal();
   const followUpMode = steerMode === "followup" && onQueueFollowUp !== undefined;
   const interruptMode = steerMode === "interrupt" && onInterruptSend !== undefined;
   // Which of the two channels this draft can use, or Stop when neither will take it — the whole
@@ -2101,11 +2137,15 @@ export function ChatInput({
     }
   };
 
-  /** What the tray needs from this composer at intake: where it uploads, the limits, the toast. */
+  /**
+   * What the tray needs from this composer at intake: where it uploads, the limits, the toast,
+   * and how the images are sent ("Upload original images" as it stands now).
+   */
   const intake = () => ({
     server: machineId,
     limits: uploadLimits,
     refuse: (refusal: IntakeRefusal) => toastError(refusalText(refusal)),
+    quality: imageQualityOf(uploadOriginal),
   });
 
   const addFiles = (files: Iterable<File>) => {
@@ -2165,7 +2205,7 @@ export function ChatInput({
   const onPickAttachments = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
       // A photo picked here (on a phone this entry opens the camera too) joins the images: it
-      // is normalized before it leaves the device, as a dropped one is (isPhotoFile).
+      // is prepared before it leaves the device, as a dropped one is (isPhotoFile).
       const picked = [...e.target.files];
       const photos = picked.filter((f) => isPhotoFile(f));
       if (photos.length > 0) addFiles(photos);
@@ -2351,7 +2391,7 @@ export function ChatInput({
   );
 
   return (
-    <div className="relative">
+    <div ref={rootRef} className="relative">
       {/* Drag-and-drop upload: mounted with the composer (chat page and draft page alike, and
           kept while a Task runs), so dropping works exactly when there is a composer to attach
           to — but bounded to the enclosing ChatDropRegion, so only the chat area reacts.
@@ -2705,7 +2745,6 @@ export function ChatInput({
             : {}),
           ref: textareaRef,
           value: text,
-          autoFocus,
           onChange: (e) => {
             let value = e.target.value;
             let caretNow = e.target.selectionStart ?? value.length;
@@ -2759,7 +2798,7 @@ export function ChatInput({
             {/* "+" extension menu, leading the row: input add-ons (image upload, file
                 attachment, goal mode) plus the input settings footer (mid-run send mode —
                 usable while running, which is exactly when it matters, so the button itself
-                never disables). The uploads live in here rather than as their own toolbar
+                never disables — and "Upload original images"). The uploads live in here rather than as their own toolbar
                 buttons: one 8x8 slot instead of three, which is the difference between the
                 phone row scrolling and not. */}
             {variant === "session" && (
@@ -2846,7 +2885,12 @@ export function ChatInput({
                     }),
                   ),
                 ]}
-                footer={<SteerModeRow steerMode={steerMode} onChangeSteerMode={setSteerMode} />}
+                footer={
+                  <>
+                    <SteerModeRow steerMode={steerMode} onChangeSteerMode={setSteerMode} />
+                    <UploadOriginalRow on={uploadOriginal} onChange={setUploadOriginal} />
+                  </>
+                }
                 direction={models && onChangeModel ? "down" : "up"}
               />
             )}

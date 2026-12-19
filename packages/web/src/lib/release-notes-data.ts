@@ -9,6 +9,24 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    // A local build: upstream 0.2.23 plus the 16 commits that followed it, packed host-only.
+    // Its version compares equal to 0.2.23 (the suffix is ignored), so it lists beside 0.2.23.
+    version: "0.2.23-merge13",
+    date: "2026-12-19",
+    zh: [
+      "本地构建：同步上游 0.2.23 之后的 16 个提交。子代理消息不再阻塞，长等待转入后台；默认提示词让长任务走后台，追问延续同一子代理；服务重启后可从 Trace 恢复后台子代理报告；Agent API 的 run 与 CLI 的 penguin run 在后台工作回报后返回最终答案；新增 penguin session subagents 命令。",
+      "输入与界面：聊天输入框可向支持音频的模型发送语音；可选择 Enter 或 Ctrl/Command+Enter 发送消息；恢复被中断的消息后仍保留「编辑」；默认使用精简推理强度并按界面语言显示货币。",
+      "插件市场统一列表与卡片的操作按钮，把操作与摘要放到截图之前；连接 Penguin Go 或 TokenDance 时自动配置 DeepSeek 的 chat、voice 与 web 工具；工作台在由 Skill 负责任务时按 AI 助手方式设计，写作技能用于 PR 描述、文档与博客。",
+      "保留本地定制：主题底纹层、memsearch 记忆插件、模型错误原文透传、Windows 文件移动重试；依赖里 @types/hast 的双版本收敛到 3.0.5，安装镜像仍只带本机平台的原生 Git。",
+    ],
+    en: [
+      "A local build: the 16 commits that followed upstream 0.2.23. Messaging a subagent never blocks and long waits go to the background, the default prompt sends long work to the background and follow-ups continue the same subagent, background subagent reports recover from Traces after a restart, Agent API runs and penguin run return the final answer after background work reports, and penguin session subagents lists a Session's subagents.",
+      "Input and interface: send audio from the chat input to models that hear it, choose Enter or Ctrl/Command+Enter to send messages, Edit stays available after restoring an interrupted message, and display defaults use compact reasoning and follow the interface language for currency.",
+      "The plugin market shares one action across rows and cards and puts actions and summaries before screenshots; connecting Penguin Go or TokenDance sets up DeepSeek chat, voice and web tools; workbenches are designed as AI assistants when a Skill handles the task, and the writing skill covers PR descriptions, documentation and blog posts.",
+      "Local customizations stay: the theme texture layer, the memsearch memory plugin, verbatim provider error bodies and the Windows file-move retry; the duplicate @types/hast lockfile entries are collapsed to 3.0.5 again, and the install image still carries only this platform's native Git.",
+    ],
+  },
+  {
     // A local build: upstream 0.2.23 plus the 28 commits that led to it, packed host-only.
     // Its version compares equal to 0.2.23 (the suffix is ignored), so it lists beside 0.2.23.
     version: "0.2.23-merge12",

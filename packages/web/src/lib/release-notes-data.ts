@@ -9,6 +9,24 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    // A local build: upstream 0.2.23 plus the 7 commits that followed merge13, packed host-only.
+    // Its version compares equal to 0.2.23 (the suffix is ignored), so it lists beside 0.2.23.
+    version: "0.2.23-merge14",
+    date: "2026-12-23",
+    zh: [
+      "本地构建：同步上游 0.2.23 之后的 7 个提交。Agent State 历史新增内置的 gitoxide 原生引擎（agent-state-gix），同时提供纯 Git 命令实现的 agent-state-gitcl 引擎，可在「设置 › 通用 › Agent State 引擎」中切换并热生效。",
+      "服务器数据根改为单实例系统文件锁，每个数据根只允许一个存活服务器；启动时先绑定监听端口与根锁，再加载应用；服务器身份与 Scope 节点持久化到共享数据库；Setting 改为通过共享插件加载器加载。",
+      "性能与界面：切回窗口不再整页重绘长对话，接口叶子类型检查改用纯 JavaScript 直接判定；构建元数据迁入独立模块，发布打标保持同步。",
+      "保留本地定制：主题底纹层、memsearch 记忆插件、模型错误原文透传、Windows 文件移动重试；依赖里 @types/hast 收敛到 3.0.5，安装镜像仍只带本机平台的原生 Git，并随包带上 gix 的 Windows x64 原生后备包。",
+    ],
+    en: [
+      "A local build: the 7 commits that followed upstream 0.2.23 in this round. Agent State history gains a built-in gitoxide native engine (agent-state-gix) and a pure Git command-line engine (agent-state-gitcl), switchable in Settings › General › Agent State engine and taking effect without a restart.",
+      "The server data root now uses a single-instance OS file lock, so only one live server may own a root; startup binds the listener and root lock before loading the application; server identity and Scope nodes persist in the shared database; Setting loads through the shared plugin loader.",
+      "Performance and interface: returning to the window no longer re-renders a long chat, leaf-type checks in the interface layer are decided in plain JavaScript, and build metadata moves into its own module while release stamping stays in sync.",
+      "Local customizations stay: the theme texture layer, the memsearch memory plugin, verbatim provider error bodies and the Windows file-move retry; @types/hast collapses to 3.0.5 again, the install image still carries only this platform's native Git, and the packed app carries the gix Windows x64 native backing package.",
+    ],
+  },
+  {
     // A local build: upstream 0.2.23 plus the 16 commits that followed it, packed host-only.
     // Its version compares equal to 0.2.23 (the suffix is ignored), so it lists beside 0.2.23.
     version: "0.2.23-merge13",

@@ -273,7 +273,7 @@ export async function buildBuiltinPlugins({ log = () => {}, root = ROOT, env = p
   });
   const h = createHash("sha256").update(`pack ${PACK_FORMAT}\0`);
   h.update(env.PENGUIN_RELEASE_TAG || "").update("\0");
-  // A host-only pack (agent-state-git's native/sources trimmed to this machine) is a different
+  // A host-only pack (only this platform's conditional native backing packages) is a different
   // prefix from a full one: both must never share a cache entry.
   h.update(env.PENGUIN_PLUGIN_HOST_ONLY === "1" ? "host-only" : "all-platforms").update("\0");
   h.update(lockCacheInput(lock, closure)).update("\0");

@@ -442,15 +442,6 @@ async function readNativeAssets() {
   const { byPackage, loose } = await prefixPackages(built.dir, built.files, "plugins");
   files["archives/plugins.tgz"] = await packArchive(loose);
   for (const [pkg, entries] of byPackage) {
-    // A host-only image (the desktop app's `image` step) installs onto a program that carries
-    // this plugin itself — its own plugins prefix — and the loader falls back to it there.
-    // Packing it again put a second ~85 MB copy of its Git payload in every desktop image. The
-    // npm channel's carried store has no such prefix in the tarball, so only a host-only image
-    // may drop it.
-    if (process.env.PENGUIN_PLUGIN_HOST_ONLY === "1" && pkg === "@penguinharness/agent-state-git") {
-      log(`plugin ${pkg}: left out of the pushed image (the program carries it)`);
-      continue;
-    }
     files[`archives/${archiveName("plugins.", pkg)}`] = await packArchive(entries);
   }
   // The skill/hook plugin LIBRARY this build was made with. Without it the target reads the

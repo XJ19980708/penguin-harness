@@ -67,18 +67,11 @@ import {
 import { run } from "./lib/run-command.mjs";
 import { readVendoredPackages, thirdPartyNotices } from "./lib/third-party-notices.mjs";
 import { offlineCandidates, stageOfflineArchives } from "./lib/offline-archives.mjs";
-import {
-  APP_PLUGINS_DIR,
-  APP_PLUGINS_MANIFEST,
-  buildLibraryPlugin,
-  libraryPluginPackages,
-  stageAppPlugins,
-} from "./lib/app-plugins.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const COMPLETE = ".complete";
 /** Folded into the cache key: bump when what this script WRITES changes, not only what it reads. */
-const PACK_FORMAT = 20;
+const PACK_FORMAT = 21;
 /**
  * A plugin build's deadline, and how many times a build that overruns it is rerun. esbuild's
  * emit intermittently stops making progress under a cmd.exe wrapper on Windows and never exits;
@@ -251,7 +244,6 @@ export async function pluginPackages(root) {
  */
 export async function buildBuiltinPlugins({ log = () => {}, root = ROOT, env = process.env } = {}) {
   const plugins = await pluginPackages(root);
-  const appPlugins = libraryPluginPackages(root);
   // A native module publishes one package per `<os>-<cpu>` (koffi: `@koromix/koffi-win32-x64`)
   // and depends on all of them optionally; the lockfile names them, so the closure holds the
   // ones for TARGET_PLATFORMS and this build never hardcodes a platform triple.
@@ -277,13 +269,7 @@ export async function buildBuiltinPlugins({ log = () => {}, root = ROOT, env = p
   // prefix from a full one: both must never share a cache entry.
   h.update(env.PENGUIN_PLUGIN_HOST_ONLY === "1" ? "host-only" : "all-platforms").update("\0");
   h.update(lockCacheInput(lock, closure)).update("\0");
-  const appManifestFile = path.join(root, APP_PLUGINS_MANIFEST);
-  if (fs.existsSync(appManifestFile)) {
-    h.update("app-plugins\0")
-      .update(await fsp.readFile(appManifestFile))
-      .update("\0");
-  }
-  for (const plugin of [...plugins, ...appPlugins, ...offline]) {
+  for (const plugin of [...plugins, ...offline]) {
     h.update(plugin.name).update("\0");
     await sourceHash(plugin.dir, h);
   }
@@ -464,13 +450,6 @@ export async function buildBuiltinPlugins({ log = () => {}, root = ROOT, env = p
           recursive: true,
         });
         dependencies[pin.name] = pin.version;
-      }
-      if (appPlugins.length > 0) {
-        for (const plugin of appPlugins) {
-          buildLibraryPlugin(plugin.dir, root, env);
-          log(`app plugin ${plugin.name}@${plugin.version}: built`);
-        }
-        await stageAppPlugins(path.join(out, APP_PLUGINS_DIR), appPlugins);
       }
       if (staged.length > 0) await writeManifest();
       // Stage every available exact-pinned (`=v`) PRFC-0027 backing tarball from

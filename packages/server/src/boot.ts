@@ -13,12 +13,10 @@ import path from "node:path";
 import type { Instance } from "@prismshadow/penguin-core/kernel";
 import { HmrHost, hmrMain, type Hmr } from "@prismshadow/penguin-hmr";
 import type { Auth } from "@prismshadow/penguin-library-auth";
-import { openDatabase } from "@prismshadow/penguin-library-db";
+import { openExistingDatabase } from "@prismshadow/penguin-library-db";
 import { originRule } from "@prismshadow/penguin-library-http/public-origin";
 import type { Errors } from "@prismshadow/penguin-library-observability";
 import { loopbackHostRoles } from "@prismshadow/penguin-library-platform/preview-token";
-import type { PluginHost } from "@prismshadow/penguin-library-plugin/host";
-import { loadPluginHost } from "@prismshadow/penguin-library-plugin/loader";
 import type { Settings } from "@prismshadow/penguin-library-setting";
 import { attachTerminalWebSocket } from "@prismshadow/penguin-library-terminal/ws";
 import { bootAppDeps, createApp, type ServerBoot } from "./app.js";
@@ -32,7 +30,6 @@ import { clearInitialAdminPassword, renderFirstLoginNotice } from "./initial-pas
 import { migrateDataRoot as migrateRootLayout } from "./layout/migrate-data-root.js";
 import { installErrorBodyNormalizer } from "./net/error-body.js";
 import { applyProxySettings, installGlobalProxyDispatcher } from "./net/proxy.js";
-import { ensurePluginPlatformPorts } from "./plugin/platform-ports.js";
 import { docsSyncSettled } from "./services/docs-sync.js";
 import type { StartProgress } from "./start-progress.js";
 
@@ -73,7 +70,6 @@ class PenguinProduct {
   private pendingFirstLoginNotice = false;
   private announcedPortFile = false;
   private config!: ServerConfig;
-  private plugins: PluginHost | undefined;
   private host: ServerHmrHost | undefined;
   private deps: ServerBoot | undefined;
   private auth: (() => Auth) | undefined;
@@ -140,8 +136,6 @@ class PenguinProduct {
           (instance) => this.replace(instance),
           async (hmr) => {
             this.checkOpen();
-            await this.loadPlugins(host);
-            this.checkOpen();
             await this.buildDeps(hmr);
             this.checkOpen();
             this.applyPersistedProxy();
@@ -202,13 +196,15 @@ class PenguinProduct {
     this.progress.step("migrate-data-root");
     let failure: unknown = null;
     await this.runTracked(async () => {
-      const db = openDatabase(this.config.dbPath);
+      const db = fs.existsSync(this.config.dbPath)
+        ? openExistingDatabase(this.config.dbPath)
+        : undefined;
       try {
         await migrateRootLayout(this.config.root, db, (line) => console.log(line));
       } catch (err) {
         failure = err;
       } finally {
-        db.close();
+        db?.close();
       }
     });
     if (failure === null) return;
@@ -221,16 +217,9 @@ class PenguinProduct {
     process.exit(EXIT_LAYOUT_MIGRATION);
   }
 
-  private async loadPlugins(host: ServerHmrHost): Promise<void> {
-    this.progress.step("load-plugins");
-    this.host = host;
-    ensurePluginPlatformPorts();
-    this.plugins = await loadPluginHost(host.resources, this.config.root);
-  }
-
   private async buildDeps(hmr: Hmr<PlatformApi>): Promise<void> {
     this.progress.step("build-platform");
-    this.deps = await bootAppDeps(this.config, [], this.plugins, undefined, this.host, hmr);
+    this.deps = await bootAppDeps(this.config, [], undefined, this.host, hmr);
     this.auth = liveNode<Auth>(this.deps, "IdentityModule", "Auth");
   }
 
@@ -319,7 +308,7 @@ class PenguinProduct {
   /**
    * Single idempotent product teardown invoked inside `server.close(...)` after listeners close
    * and before root ownership is released: disposes `HmrHost` once first, then tears down
-   * channels, docs sync, SQLite DB, and plugins.
+   * channels, docs sync, and the SQLite DB.
    */
   private async teardown(): Promise<void> {
     const host = this.host;
@@ -351,18 +340,6 @@ class PenguinProduct {
         deps.db.close();
       } catch (err) {
         logTeardownError("db close", err);
-      }
-    }
-    const plugins = this.plugins;
-    this.plugins = undefined;
-    if (plugins !== undefined) {
-      try {
-        await Promise.race([
-          plugins.dispose(),
-          new Promise<void>((resolve) => setTimeout(resolve, 5000).unref()),
-        ]);
-      } catch (err) {
-        logTeardownError("plugin dispose", err);
       }
     }
   }

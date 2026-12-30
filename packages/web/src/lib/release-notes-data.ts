@@ -9,6 +9,24 @@ import type { ReleaseNote } from "./release-notes";
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    // A local build: upstream 0.2.23 plus the 16 commits landed on 12-28 and 12-29, packed host-only.
+    // Its version compares equal to 0.2.23 (the suffix is ignored), so it lists beside 0.2.23.
+    version: "0.2.23-merge15",
+    date: "2026-12-30",
+    zh: [
+      "本地构建：同步上游 0.2.23 之后的 16 个提交（12-28 至 12-29）。架构重构：内置 library 改为从 npm 包入口加载，数据库采用 typed expand-only 的 DbModule.schemas（PRFC-0035），活动插件统一从同一 prefix 加载并把启动清单记入 plugins.lock，发布改为按目标平台从固定版本包组装 Harness manifest。",
+      "服务端与鉴权：新增 AppInitializers、ChannelEnvelope 与 MachineIdentityModule，ApiModule 拆为薄领域模块并折叠 api/types.ts 门面；library/auth 拆分为 Authenticator、Authorizer 与 AuthSessions，Admin 编排与 LiveStreamRegistry 一并分离。",
+      "修复与性能：Windows 下 SSH 超时会终止完整进程树，热更新重命名模块后仍可重启并正确统计磁盘用量；工作台 ifaces 分片与编译校验缓存加快启动，pek 新增 JavaScript 体积构成分析。",
+      "保留本地定制：主题底纹层、memsearch 记忆插件、模型错误原文透传、Windows 文件移动重试；桌面打包仍只带本机平台的 gix 原生后备包，安装包继续内置 MinGit。",
+    ],
+    en: [
+      "A local build: the 16 commits that followed upstream 0.2.23 on 12-28 and 12-29. Architecture: built-in libraries load from their npm package entries, the database switches to typed expand-only DbModule.schemas (PRFC-0035), active plugins load from one prefix and record the boot list in plugins.lock, and releases compose a target-specific Harness manifest from pinned packages.",
+      "Server and auth: AppInitializers, ChannelEnvelope and MachineIdentityModule land, ApiModule splits into thin domain modules with the api/types.ts facade collapsed, and library/auth splits into Authenticator, Authorizer and AuthSessions while Admin orchestration and LiveStreamRegistry move out.",
+      "Fixes and performance: an SSH timeout on Windows now stops the full process tree, restarts and disk-usage measurement survive a hot update, workbench ifaces are sliced with verified compiler checks cached, and pek reports what contributes to JavaScript size across builds.",
+      "Local customizations stay: the theme texture layer, the memsearch memory plugin, verbatim provider error bodies and the Windows file-move retry; desktop packing still carries only this platform's gix native backing package, and the installer keeps bundling MinGit.",
+    ],
+  },
+  {
     // A local build: upstream 0.2.23 plus the 7 commits that followed merge13, packed host-only.
     // Its version compares equal to 0.2.23 (the suffix is ignored), so it lists beside 0.2.23.
     version: "0.2.23-merge14",
